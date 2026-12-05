@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A page to film</title>
+<style>
+  body { margin: 0; font: 16px system-ui, sans-serif; background: #fff; }
+  form { position: absolute; left: 60px; top: 60px; }
+  input, button { font: inherit; padding: 8px; }
+  #out { position: absolute; left: 60px; top: 110px; margin: 0; }
+  #pad { position: absolute; left: 320px; top: 200px; width: 240px; height: 140px; background: #eee; }
+</style>
+<form><input id="q" name="q" aria-label="Question"> <button>Send</button></form>
+<p id="out"></p>
+<div id="pad"></div>
+<script>
+  const q = document.getElementById('q'), out = document.getElementById('out'), pad = document.getElementById('pad');
+  document.querySelector('form').addEventListener('submit', e => { e.preventDefault(); out.textContent = `sent ${q.value}`; });
+  let from = null;
+  pad.addEventListener('mousedown', e => { from = [e.clientX, e.clientY]; });
+  addEventListener('mouseup', e => { if (from) pad.dataset.drag = [...from, e.clientX, e.clientY].map(Math.round).join(','); from = null; });
+</script>

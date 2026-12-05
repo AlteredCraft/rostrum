@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Join the list</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 17px/1.5 system-ui, sans-serif; background: #f4f1ea; color: #1c1b19; }
+  main { width: 420px; padding: 36px; background: #fff; border: 1px solid #d9d4c7; border-radius: 4px; }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  p { margin: 0 0 22px; color: #5a564d; }
+  label { display: block; margin-bottom: 6px; font-size: 14px; }
+  input { box-sizing: border-box; width: 100%; padding: 11px 12px; font: inherit; border: 1px solid #8d887c; border-radius: 3px; }
+  button { margin-top: 16px; padding: 11px 20px; font: inherit; color: #fff; background: #1f5a44; border: 0; border-radius: 3px; cursor: pointer; }
+  #done { margin: 18px 0 0; color: #1f5a44; }
+</style>
+<main>
+  <h1>Join the list</h1>
+  <p>One email when it opens, and nothing else.</p>
+  <form>
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" autocomplete="off">
+    <button>Join</button>
+  </form>
+  <p id="done" hidden></p>
+</main>
+<script>
+  const form = document.querySelector('form'), done = document.getElementById('done');
+  form.addEventListener('submit', e => { e.preventDefault(); done.textContent = `Thanks. We'll write to ${form.email.value}.`; done.hidden = false; });
+</script>

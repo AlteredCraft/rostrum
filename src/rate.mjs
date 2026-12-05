@@ -7,4 +7,5 @@ export function rates({ frames, start, end }) {
   return { frames: frames.length, seconds, overall: frames.length / seconds, busiest };
 }
 
-export const describe = r => `${r.frames} frames in ${r.seconds.toFixed(1)} s: ${r.overall.toFixed(1)} a second over the take, ${r.busiest} in its busiest second`;
+// The rate over the take is left out of the sentence: it reads as a fault and is not one.
+export const describe = r => `${r.frames} frames in ${r.seconds.toFixed(1)} s (a page gives frames only while it changes), ${r.busiest} in its busiest second`;

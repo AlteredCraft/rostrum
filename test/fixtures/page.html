@@ -11,9 +11,17 @@
 <form><input id="q" name="q" aria-label="Question"> <button>Send</button></form>
 <p id="out"></p>
 <div id="pad"></div>
+<input type="checkbox" id="item-3" aria-label="Rice" style="position:absolute;left:400px;top:60px">
+<span id="loud-label" style="position:absolute;left:480px;top:60px">Loud</span><button role="switch" aria-checked="false" aria-labelledby="loud-label" id="loud" style="position:absolute;left:430px;top:56px;width:40px;height:24px;padding:0"></button>
+<ul style="position:absolute;left:400px;top:100px;width:200px;margin:0;padding:0;list-style:none"><li id="row-1">One</li><li id="row-2">Two</li></ul>
+<p id="note" style="position:fixed;right:8px;bottom:8px;margin:0">Kept</p>
+<a id="again" href="?again" style="position:absolute;left:60px;top:150px">Again</a>
+<button id="far" style="position:absolute;left:60px;top:1200px">Far</button>
+<div style="position:absolute;left:0;top:1600px;width:1px;height:1px"></div>
 <script>
   const q = document.getElementById('q'), out = document.getElementById('out'), pad = document.getElementById('pad');
   document.querySelector('form').addEventListener('submit', e => { e.preventDefault(); out.textContent = `sent ${q.value}`; });
+  document.getElementById('far').addEventListener('click', () => { out.textContent = 'far'; });
   let from = null;
   pad.addEventListener('mousedown', e => { from = [e.clientX, e.clientY]; });
   addEventListener('mouseup', e => { if (from) pad.dataset.drag = [...from, e.clientX, e.clientY].map(Math.round).join(','); from = null; });

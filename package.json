@@ -1,14 +1,25 @@
 {
   "name": "@alteredcraft/rostrum",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Records a web app in headless Chrome and renders a clip whose camera closes in on what is happening, with a pointer moved at a person's pace.",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/AlteredCraft/rostrum.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AlteredCraft/rostrum.git"
+  },
   "type": "module",
   "exports": "./src/index.mjs",
-  "bin": { "rostrum": "bin/rostrum.mjs" },
-  "files": ["src", "bin"],
-  "engines": { "node": ">=22.12.0" },
+  "bin": {
+    "rostrum": "bin/rostrum.mjs"
+  },
+  "files": [
+    "src",
+    "bin",
+    "skills"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "test": "node --test \"test/*.test.mjs\""
   },

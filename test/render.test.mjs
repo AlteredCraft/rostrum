@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { plan, outputSize, render } from '../src/render.mjs';
+import { plan, outputSize, render, stills } from '../src/render.mjs';
 
 // A 1280x800 window at three device pixels, four seconds long with half a second left out.
 const take = {
@@ -40,6 +40,39 @@ test('a framing at the window\'s edge stays inside the window', () => {
   assert.deepEqual(corner.cameraAt(5), { x: 1920, y: 1200, w: 1920 });
 });
 
+// Four seconds in which the camera follows three actions, a new page, and a second new page.
+const following = {
+  ...take, skips: [], camera: [
+    { t: 500, rect: { x: 600, y: 380, w: 80, h: 40 }, ms: 500, follow: true },
+    { t: 1500, rect: { x: 700, y: 420, w: 60, h: 30 }, ms: 500, follow: true },
+    { t: 2500, rect: { x: 1100, y: 700, w: 100, h: 40 }, ms: 500, follow: true },
+    { t: 3000, rect: null, ms: 500, follow: true },
+    { t: 3500, rect: null, ms: 500, follow: true },
+  ],
+};
+
+test('a following camera closes in on the first action, stays while the next is in view, and moves when it is not', () => {
+  const f = plan(following, { width: 1920, height: 1200, fps: 10 });
+  assert.deepEqual(f.cameraAt(10), { x: 960, y: 600, w: 1920 });
+  assert.deepEqual(f.cameraAt(24), { x: 960, y: 600, w: 1920 });
+  assert.deepEqual(f.cameraAt(30), { x: 1920, y: 1200, w: 1920 });
+  assert.deepEqual(f.cameraAt(35), { x: 0, y: 0, w: 3840 });
+  // The whole window to start with, then three moves: the second action and the second new page move nothing.
+  assert.deepEqual(f.moves.map(m => m.n), [0, 5, 25, 30]);
+});
+
+test('a following camera goes no closer than twice the window\'s size; a framing asked for may', () => {
+  const sharp = { ...following, dpr: 4, camera: [following.camera[0]] }, size = { width: 1920, height: 1200, fps: 10 };
+  assert.equal(plan(sharp, size).cameraAt(10).w, 2560);
+  assert.equal(plan({ ...sharp, camera: [{ ...following.camera[0], follow: false }] }, size).cameraAt(10).w, 1920);
+});
+
+test('a framing asked for is kept while the actions after it are in view, even one as wide as what was framed', () => {
+  const container = { x: 200, y: 100, w: 800, h: 500 }, row = { x: 200, y: 300, w: 800, h: 40 };
+  const asked = { ...following, camera: [{ t: 500, rect: container, ms: 500 }, { t: 1500, rect: row, ms: 500, follow: true }, following.camera[2]] };
+  assert.deepEqual(plan(asked, { width: 1920, height: 1200, fps: 10 }).moves.map(m => m.n), [0, 5, 25]);
+});
+
 // ffmpeg's expression language, enough of it to check the sums handed to zoompan against the camera here.
 function evaluate(src, on) {
   let i = 0;
@@ -52,12 +85,19 @@ function evaluate(src, on) {
     if (read(/\(/y)) { const v = sum(); read(/\)/y); return v; }
     const word = read(/[a-z]+/y);
     if (!word) return +read(/\d+(\.\d+)?/y);
-    if (!read(/\(/y)) { assert.equal(word, 'on'); return on; }
+    if (!read(/\(/y)) { assert.ok(word === 'on' || word === 't', word); return on; }
     const args = [sum()]; while (read(/,/y)) args.push(sum());
     read(/\)/y); return fns[word](...args);
   };
   const value = sum(); assert.equal(i, src.length, `read all of ${src}`); return value;
 }
+
+test('the whole window, once asked for, is kept until the take asks for something else', () => {
+  const [first, , far] = following.camera, corner = { x: 100, y: 100, w: 80, h: 40 };
+  const wide = { ...following, camera: [first, { t: 1000, rect: null, ms: 500 }, far, { t: 3000, rect: corner, ms: 500 }, { ...far, t: 3500 }] };
+  // The action after the whole window was asked for moves nothing; the one outside a close framing asked for does.
+  assert.deepEqual(plan(wide, { width: 1920, height: 1200, fps: 10 }).moves.map(m => m.n), [0, 5, 10, 30, 35]);
+});
 
 test('zoompan is given the same camera the pointer is placed by', () => {
   for (let n = 0; n < p.times.length; n++) for (const key of ['x', 'y', 'w'])
@@ -65,13 +105,16 @@ test('zoompan is given the same camera the pointer is placed by', () => {
 });
 
 test('the pointer is placed where the camera shows it, and swaps for the pressed one while pressed', () => {
-  const at = n => Object.fromEntries(p.cmds[n].split(/[ ,;]+/).reduce((all, word, i, words) => (word.startsWith('overlay@') ? [...all, [`${word.slice(8)}.${words[i + 1]}`, +words[i + 2]]] : all), []));
   assert.equal(p.mark, 106);
   // Close in on the window's centre, the pointer there is at the output's centre.
-  assert.deepEqual(at(15), { 'up.x': 960 - 53, 'up.y': 600 - 53, 'down.x': -999, 'down.y': 600 - 53 });
-  assert.equal(at(5)['up.x'], -999);
-  assert.equal(at(5)['down.x'], 960 - 53);
-  assert.equal(at(7)['down.x'], -999);
+  assert.deepEqual(p.pointers[15], { x: 960 - 53, y: 600 - 53, pressed: false });
+  assert.deepEqual([p.pointers[4].pressed, p.pointers[5], p.pointers[7].pressed], [false, { x: 960 - 53, y: 600 - 53, pressed: true }, false]);
+});
+
+test('ffmpeg is given each pointer\'s place at every frame\'s time, the one not showing off the frame', () => {
+  p.pointers.forEach((at, n) => assert.deepEqual([evaluate(p.pointer.up, n / 10), evaluate(p.pointer.down, n / 10), evaluate(p.pointer.y, n / 10)], [at.pressed ? -999 : at.x, at.pressed ? at.x : -999, at.y], `frame ${n}`));
+  // A pointer that never moves needs no search.
+  assert.equal(plan({ ...take, pointer: [take.pointer[0]], presses: [], camera: [] }, { width: 1920, height: 1200, fps: 10 }).pointer.y, '547');
 });
 
 test('each page frame is shown for as long as it was the latest', () => {
@@ -114,6 +157,41 @@ test('a rendered clip shows the camera and the pointers where the plan puts them
     assert.equal(colour(5, 40, 40), 'red');
     // Close in, the pointer is outside the frame.
     assert.equal(colour(15, 40, 40), 'white');
-    assert.match(readFileSync(join(dir, 'render.cmd'), 'utf8'), /overlay@up x/);
+
+    // A sheet of stills: the start, each mark as it is just before the next begins, a named moment as it was, and the end.
+    const saved = JSON.parse(readFileSync(join(dir, 'take.json'), 'utf8'));
+    writeFileSync(join(dir, 'take.json'), JSON.stringify({ ...saved, marks: [{ from: 300, t: 400, label: 'click 40,40' }, { from: 800, t: 800, at: true, label: 'named' }, { from: 1000, t: 1050, label: 'camera on the block' }] }));
+    const sheet = join(dir, 'stills.png'), made = stills(dir, sheet, { size: '320x200', width: 320, columns: 2, quiet: true });
+    assert.deepEqual(made.tiles.map(t => [t.seconds, t.label]), [[0, 'start'], [0.7, 'click 40,40'], [0.8, 'named'], [1.9, 'camera on the block; end']]);
+    // Two tiles to a row, 8 px apart and 8 px in from the edge.
+    assert.deepEqual([made.width, made.height], [664, 424]);
+    const png = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', sheet, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 });
+    assert.equal(png.length, 664 * 424 * 3);
+    const tile = (column, row, x, y) => { const [r, g, b] = png.subarray(((8 + row * 208 + y) * 664 + 8 + column * 328 + x) * 3); return r > 200 && g > 200 && b > 200 ? 'white' : r > 150 && g < 100 ? 'red' : b > 150 && r < 100 ? 'blue' : `${r},${g},${b}`; };
+    assert.deepEqual([tile(0, 0, 40, 40), tile(0, 0, 240, 150)], ['red', 'blue']);
+    assert.deepEqual([tile(1, 0, 40, 40), tile(1, 0, 240, 150), tile(1, 0, 160, 100)], ['red', 'blue', 'white']);
+    assert.deepEqual([tile(0, 1, 240, 150), tile(1, 1, 160, 100)], ['blue', 'blue']);
+    // The clip at an interval, for what happens between the marks.
+    const strip = stills(dir, join(dir, 'strip.png'), { size: '320x200', width: 160, columns: 4, every: 500, from: .5, quiet: true });
+    assert.deepEqual([strip.tiles.map(t => t.seconds), strip.width, strip.height], [[0.5, 1, 1.5], 680, 116]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the pointer is drawn where it was at each frame, however long a page frame is held', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rostrum-render-')), ffmpeg = (...args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args]);
+  try {
+    for (const file of ['f0.png', 'f1.png', 'f2.png']) ffmpeg('-f', 'lavfi', '-i', 'color=white:s=640x400', '-frames:v', '1', join(dir, file));
+    ffmpeg('-f', 'lavfi', '-i', 'color=red:s=64x64', '-frames:v', '1', join(dir, 'pointer.png'));
+    ffmpeg('-f', 'lavfi', '-i', 'color=lime:s=64x64', '-frames:v', '1', join(dir, 'pointer-down.png'));
+    // Three page frames in two seconds, while the pointer crosses the window at 12 px an output frame.
+    writeFileSync(join(dir, 'take.json'), JSON.stringify({
+      dpr: 2, width: 320, height: 200, start: 0, end: 2000, frames: [{ t: 0, file: 'f0.png' }, { t: 700, file: 'f1.png' }, { t: 1400, file: 'f2.png' }],
+      pointer: [{ t: 0, x: 40, y: 100 }, { t: 2000, x: 280, y: 100 }], presses: [], camera: [], skips: [],
+    }));
+    const out = join(dir, 'out.mp4'); render(dir, out, { size: '320x200', fps: 10, quiet: true });
+    const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 });
+    const red = (frame, x) => { const [r, g] = raw.subarray((frame * 200 + 100) * 320 * 3 + x * 3); return r > 150 && g < 100; };
+    // The pointer is 70 px wide: red at its centre, and not 45 px to either side.
+    for (const n of [1, 5, 9, 12, 17]) assert.deepEqual([red(n, 40 + 12 * n - 45), red(n, 40 + 12 * n), red(n, 40 + 12 * n + 45)], [false, true, false], `frame ${n}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

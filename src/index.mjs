@@ -4,3 +4,4 @@ export { render, stills, plan, outputSize } from './render.mjs';
 export { targets, listed } from './targets.mjs';
 export { rates } from './rate.mjs';
 export { seeded, reach, keystrokes } from './human.mjs';
+export { settings, defaults, described } from './settings.mjs';

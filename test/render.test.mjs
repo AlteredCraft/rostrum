@@ -73,6 +73,24 @@ test('a framing asked for is kept while the actions after it are in view, even o
   assert.deepEqual(plan(asked, { width: 1920, height: 1200, fps: 10 }).moves.map(m => m.n), [0, 5, 25]);
 });
 
+test('the camera follows the actions again once the take hands it back', () => {
+  const [first, , far] = following.camera, size = { width: 1920, height: 1200, fps: 10 };
+  const wide = { ...following, camera: [first, { t: 1000, rect: null, ms: 500 }, { t: 2000, release: true, follow: true }, far] };
+  assert.deepEqual(plan(wide, size).moves.map(m => m.n), [0, 5, 10, 25]);
+  // A new view of a single-page app pulls a close camera back, and leaves one the take sent to the whole window alone.
+  const view = { t: 1500, rect: null, ms: 500, follow: true };
+  assert.deepEqual(plan({ ...following, camera: [first, view, far] }, size).moves.map(m => m.n), [0, 5, 15, 25]);
+  assert.deepEqual(plan({ ...following, camera: [{ t: 500, rect: null, ms: 500 }, view, far] }, size).moves.map(m => m.n), [0, 5]);
+});
+
+test('how much is left around a framing, and how close a following camera goes, can be set', () => {
+  const one = { ...following, dpr: 4, camera: [{ t: 500, rect: { x: 400, y: 300, w: 400, h: 100 }, ms: 500, follow: true }] }, size = { width: 1920, height: 1200, fps: 10 };
+  assert.equal(plan(one, size).cameraAt(10).w, 2560);
+  assert.equal(plan(one, { ...size, camera: { closest: 2.5 } }).cameraAt(10).w, 2048);
+  assert.equal(plan(one, { ...size, camera: { closest: 4, pad: 1.5 } }).cameraAt(10).w, 2400);
+  assert.equal(plan(one, { ...size, pointer: { size: 2 } }).mark, 2 * Math.round(64 * 1920 / 1280));
+});
+
 // ffmpeg's expression language, enough of it to check the sums handed to zoompan against the camera here.
 function evaluate(src, on) {
   let i = 0;

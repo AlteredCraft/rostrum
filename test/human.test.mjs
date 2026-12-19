@@ -16,6 +16,11 @@ test('a reach takes longer to go further or to hit something smaller', () => {
   assert.ok(small.at(-1).at > far.at(-1).at);
 });
 
+test('a reach at twice the speed takes half as long', () => {
+  const quick = reach(from, to, { width: 40, rand: seeded(1), speed: 2 });
+  assert.ok(Math.abs(quick.at(-1).at - far.at(-1).at / 2) < 1);
+});
+
 test('a reach starts and ends slowly', () => {
   const way = p => Math.hypot(p.x - from.x, p.y - from.y) / Math.hypot(1000, 600), tenth = Math.round(far.length / 10);
   assert.ok(way(far[tenth]) < .05 && way(far[far.length - 1 - tenth]) > .95);

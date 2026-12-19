@@ -7,13 +7,13 @@ export function seeded(seed = 1) {
 
 // A pointer's way from one point to another: [{ at (ms from the start), x, y }], 120 a second.
 // - It takes as long as Fitts's law gives a hand for the distance and the target's width: longer to go far or to hit
-//   something small.
+//   something small. `speed` divides that time: 2 is twice as fast.
 // - It speeds up and slows down as a reaching hand does (minimum jerk), which spends the last third closing in.
 // - It bows a little to one side, since a wrist turns about a pivot and draws no straight lines.
-export function reach(from, to, { width = 40, rand = Math.random, ms } = {}) {
+export function reach(from, to, { width = 40, rand = Math.random, ms, speed = 1 } = {}) {
   const dx = to.x - from.x, dy = to.y - from.y, far = Math.hypot(dx, dy);
   if (far < 1) return [{ at: 0, ...to }];
-  const took = ms ?? Math.min(1500, Math.max(260, (200 + 165 * Math.log2(far / Math.max(8, width) + 1)) * (.9 + .2 * rand())));
+  const took = ms ?? Math.min(1500, Math.max(260, (200 + 165 * Math.log2(far / Math.max(8, width) + 1)) * (.9 + .2 * rand())) / speed);
   const bow = far * (.03 + .06 * rand()) * (rand() < .5 ? -1 : 1), nx = -dy / far, ny = dx / far;
   const c1 = { x: from.x + dx * .3 + nx * bow, y: from.y + dy * .3 + ny * bow }, c2 = { x: from.x + dx * .72 + nx * bow * .6, y: from.y + dy * .72 + ny * bow * .6 };
   const steps = Math.max(2, Math.round(took / (1000 / 120))), out = [];

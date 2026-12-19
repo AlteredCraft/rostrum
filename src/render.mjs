@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { rates, describe } from './rate.mjs';
 import { pngSize, sized } from './png.mjs';
+import { settings, defaults } from './settings.mjs';
 
 const LONG = +(process.env.ROSTRUM_LONG_GRAPH || 100_000);
 
@@ -21,8 +22,9 @@ export function outputSize({ width, height }, size = '1920') {
   return [OW, OH];
 }
 
-// What ffmpeg is told for a take, an output size and a rate.
-export function plan(take, { width: OW, height: OH, fps }) {
+// What ffmpeg is told for a take, an output size and a rate. `camera` and `pointer` are as in settings.mjs.
+export function plan(take, { width: OW, height: OH, fps, camera: cam, pointer: hand }) {
+  const { pad, closest } = { ...defaults.camera, ...cam }, { size: drawn } = { ...defaults.pointer, ...hand };
   const { dpr, width, height, frames, pointer, presses, camera, skips, start, end } = take, FW = width * dpr, FH = height * dpr;
 
   // The stretches kept, in the take's time, and the take's time at each output frame.
@@ -34,10 +36,11 @@ export function plan(take, { width: OW, height: OH, fps }) {
 
   // A framing in device pixels: padded, widened to the output's shape, kept inside the window.
   const full = { x: 0, y: 0, w: FW, h: FH };
-  // Following an action goes no closer than twice the window's size, however sharp the take; a framing asked for may.
+  // Following an action goes no closer than `closest` times the window's size, however sharp the take; a framing
+  // asked for may.
   function framing(rect, follow) {
     if (!rect) return full;
-    const pad = 1.16, shape = OW / OH, least = follow ? Math.max(OW, FW / 2) : OW; let w = rect.w * dpr * pad, h = rect.h * dpr * pad;
+    const shape = OW / OH, least = follow ? Math.max(OW, FW / closest) : OW; let w = rect.w * dpr * pad, h = rect.h * dpr * pad;
     if (w / h < shape) w = h * shape; else h = w / shape;
     if (w < least) { w = least; h = w / shape; }
     if (w > FW) { w = FW; h = w / shape; } if (h > FH) { h = FH; w = h * shape; }
@@ -54,6 +57,8 @@ export function plan(take, { width: OW, height: OH, fps }) {
   const whole = g => g.w > FW - 1;
   const shows = (g, r, margin) => r.x * dpr >= g.x + g.w * margin - 1 && (r.x + r.w) * dpr <= g.x + g.w * (1 - margin) + 1 && r.y * dpr >= g.y + g.h * margin - 1 && (r.y + r.h) * dpr <= g.y + g.h * (1 - margin) + 1;
   for (const c of camera) {
+    // follow() hands the camera back: the framing it is on is no longer one the take asked for.
+    if (c.release) { moves.at(-1).asked = false; continue; }
     const goal = framing(c.rect, c.follow), last = moves.at(-1), now = last.goal;
     if (c.follow && (last.asked ? c.rect ? shows(now, c.at ?? c.rect, 0) : whole(now) : whole(now) ? whole(goal) : c.rect && shows(now, c.at ?? c.rect, .05))) continue;
     let n = times.findIndex(t => t >= c.t); if (n < 0) n = times.length; if (n <= last.n) n = last.n + 1;
@@ -70,7 +75,7 @@ export function plan(take, { width: OW, height: OH, fps }) {
   }
   // The page frame showing at each output frame, as a list of files with how long each stays, and where the two
   // pointers go at each output frame (the one not showing, off the frame).
-  const mark = Math.round(64 * OW / width * 1.1), pointers = [], list = ['ffconcat version 1.0']; let f = 0, run = 0, last = null;
+  const mark = Math.round(64 * OW / width * drawn), pointers = [], list = ['ffconcat version 1.0']; let f = 0, run = 0, last = null;
   times.forEach((t, i) => {
     while (f + 1 < frames.length && frames[f + 1].t <= t) f++;
     if (frames[f].file !== last) { if (last) list.push(`file ${last}`, `duration ${run / fps}`); last = frames[f].file; run = 0; }
@@ -93,14 +98,14 @@ export function plan(take, { width: OW, height: OH, fps }) {
 
 // Reads a take and checks its frames, then writes what ffmpeg reads beside them. Gives ffmpeg's inputs and the filter
 // graph up to the finished picture, [v].
-function prepare(dir, size, fps) {
+function prepare(dir, size, fps, { camera, pointer: hand }) {
   const take = JSON.parse(readFileSync(join(dir, 'take.json'), 'utf8')), [OW, OH] = outputSize(take, size), FW = take.width * take.dpr, FH = take.height * take.dpr;
   if (!take.frames.length) throw new Error(`${dir} has no frames`);
   // A frame of another size would be stretched to fit, and the pointer would miss what it points at.
   const head = file => { const fd = openSync(join(dir, file), 'r'), b = Buffer.alloc(24); readSync(fd, b, 0, 24, 0); closeSync(fd); return b; };
   const wrong = take.frames.filter(f => !sized(head(f.file), FW, FH));
   if (wrong.length) throw new Error(`${wrong.length} of the take's ${take.frames.length} frames are ${pngSize(head(wrong[0].file)).join('x')}, not ${FW}x${FH} (the first is ${wrong[0].file}): record the take again`);
-  const planned = plan(take, { width: OW, height: OH, fps }), { expr, mark, pointer, list } = planned;
+  const planned = plan(take, { width: OW, height: OH, fps, camera, pointer: hand }), { expr, mark, pointer, list } = planned;
   writeFileSync(join(dir, 'render.ffconcat'), list.join('\n'));
   return { take, OW, OH, ...planned,
     inputs: ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', 'render.ffconcat', '-loop', '1', '-i', 'pointer.png', '-loop', '1', '-i', 'pointer-down.png'],
@@ -116,8 +121,10 @@ function ffmpeg(dir, inputs, graph, output) {
 }
 
 // Writes the clip to `out` (an .mp4). `size` is '1920x1200' or a width; `crf` sets the quality (lower is better).
-export function render(dir, out, { size, fps = 60, crf = process.env.CRF || 16, quiet = false } = {}) {
-  const { take, OW, OH, times, inputs, graph } = prepare(dir, size, fps);
+// What is not given is as the settings have it (settings.mjs), which `camera`, `pointer` and `clip` also set.
+export function render(dir, out, options = {}) {
+  const set = settings(options), { size = String(set.clip.width), fps = set.clip.fps, crf = process.env.CRF || set.clip.crf, quiet = false } = options;
+  const { take, OW, OH, times, inputs, graph } = prepare(dir, size, fps, set);
   ffmpeg(dir, inputs, `${graph},format=yuv420p[v]`, ['-map', '[v]', '-frames:v', String(times.length), '-r', String(fps), '-c:v', 'libx264', '-crf', String(crf), '-preset', 'slow', '-movflags', '+faststart', '-an', resolve(out)]);
   const done = { out, width: OW, height: OH, seconds: times.length / fps, bytes: statSync(out).size, rates: rates(take) };
   if (!quiet) console.log(`${out} ${OW}x${OH}, ${done.seconds.toFixed(1)} seconds, ${done.bytes} bytes; the page gave ${describe(done.rates)}`);
@@ -131,8 +138,9 @@ export function render(dir, out, { size, fps = 60, crf = process.env.CRF || 16, 
 // - With `every` (ms), they are the clip at that interval, from `from` to `to` (seconds into the clip): for what
 //   happens between the marks, such as a scroll or a move of the camera.
 // The stills are framed as a clip of `size` would be, each `width` wide, `columns` to a row, 8 px apart.
-export function stills(dir, out, { size, width = 640, columns = 3, every, from = 0, to = Infinity, quiet = false } = {}) {
-  const fps = every ? 20 : 10, { take, OW, OH, times, inputs, graph } = prepare(dir, size, fps), marks = take.marks ?? [], last = times.length - 1;
+export function stills(dir, out, options = {}) {
+  const set = settings(options), { size = String(set.clip.width), width = 640, columns = 3, every, from = 0, to = Infinity, quiet = false } = options;
+  const fps = every ? 20 : 10, { take, OW, OH, times, inputs, graph } = prepare(dir, size, fps, set), marks = take.marks ?? [], last = times.length - 1;
   const frameAt = t => { const n = times.findIndex(at => at >= t); return n < 0 ? last : n; };
   const tiles = [];
   const add = (n, label) => { const same = tiles.find(t => t.n === n); if (same) same.label += `; ${label}`; else tiles.push({ n, label }); };

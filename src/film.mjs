@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { seeded, reach, keystrokes } from './human.mjs';
 import { rates, describe } from './rate.mjs';
 import { pngSize, sized } from './png.mjs';
+import { settings } from './settings.mjs';
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -26,19 +27,18 @@ function emptied(dir) {
   rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
 }
 
-// What is acted on is framed with what it belongs to (its row, its form, its card): the largest box around it that is
-// no more than this much of the window each way, which the camera can still show at one and a half times its size.
-const GROUP = .57;
-
 // - `follow`: the camera closes in on whatever is acted on and what it belongs to, stays while the next action is in
 //   view, pulls back before the page scrolls, cuts to the whole window when the page loads a new one, and pulls back
-//   before the take stops. focus() still frames what it is told to.
+//   before the take stops. A single-page app that goes to another path is pulled back from too. focus() still frames
+//   what it is told to, and follow() hands the camera back.
 // - `pause`: at least this many ms pass between one action and the next, half as much again before the first, and
 //   three times as much after the last. Waiting the take does itself counts toward it. 0 for none.
 // - `hide` lists selectors kept out of the recording on this page and the ones the take goes on to: Next.js's dev badge
 //   unless told otherwise.
 // - `seed` fixes how the pointer bows and the typing varies; `x` and `y` are where the pointer starts.
-export async function film(page, dir, { follow = true, pause = 450, seed = 1, x, y, hide = ['nextjs-portal'], quiet = false } = {}) {
+// - `camera`, `pointer` and `typing` set the pace and the framing (settings.mjs), as rostrum.json does for a project.
+export async function film(page, dir, options = {}) {
+  const { follow = true, seed = 1, x, y, hide = ['nextjs-portal'], quiet = false } = options, { pause, camera: cam, pointer: hand, typing } = settings(options);
   const viewport = page.viewport();
   if (!viewport) throw new Error('The page has no viewport set: open it with open()');
   const { width, height, deviceScaleFactor: dpr = 1 } = viewport, rand = seeded(seed);
@@ -86,9 +86,17 @@ export async function film(page, dir, { follow = true, pause = 450, seed = 1, x,
 
   rested = start;
   // `at` is what is acted on, where `rect` is what it belongs to: render.mjs leaves the camera where it is while `at` is in view.
-  const look = (rect, on, { ms = 800, at } = {}) => { if (!follow) return; arrive(arrived); const t = Date.now(); camera.push({ t, rect, ms, follow: true, on, ...(at && { at }) }); close = rect !== null; settled = t + ms; };
+  const look = (rect, on, { ms = cam.move, at } = {}) => { if (!follow) return; arrive(arrived); const t = Date.now(); camera.push({ t, rect, ms, follow: true, on, ...(at && { at }) }); close = rect !== null; settled = t + ms; };
   await cdp.send('Page.enable');
-  cdp.on('Page.frameNavigated', ({ frame }) => { if (frame.parentId) return; arrive(arrived); arrived = Date.now(); close = false; });
+  // Where the page is: a single-page app goes to another path without loading a page, and what the camera was close
+  // on is usually gone, so it pulls back. A change to the query or the fragment alone is taken as the same view.
+  const { frameTree } = await cdp.send('Page.getFrameTree'), main = frameTree.frame.id, pathOf = url => { try { return new URL(url).pathname; } catch { return url; } };
+  let path = pathOf(frameTree.frame.url);
+  cdp.on('Page.frameNavigated', ({ frame }) => { if (frame.parentId) return; path = pathOf(frame.url); arrive(arrived); arrived = Date.now(); close = false; });
+  cdp.on('Page.navigatedWithinDocument', ({ frameId, url }) => {
+    if (frameId !== main || pathOf(url) === path) return; path = pathOf(url);
+    if (!follow) return; const t = Date.now(); look(null, 'a new view', { ms: cam.pullBack }); marks.push({ from: t, t: t + cam.pullBack, label: 'a new view' });
+  });
   const gap = async () => {
     const wait = rested + (begun ? pause * (.85 + .3 * rand()) : pause * 1.5) - Date.now(); begun = true;
     if (pause && wait > 0) await sleep(wait);
@@ -103,11 +111,12 @@ export async function film(page, dir, { follow = true, pause = 450, seed = 1, x,
   const reveal = async el => {
     const outside = await el.evaluate(e => { const r = e.getBoundingClientRect(), fits = r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, fills = r.top <= 0 && r.bottom >= innerHeight; return !fits && !fills; });
     if (!outside) return;
-    if (follow && close) { look(null, 'the whole window', { ms: 600 }); await sleep(400); }
+    if (follow && close) { look(null, 'the whole window', { ms: cam.pullBack }); await sleep(cam.pullBack * 2 / 3); }
     await el.evaluate(e => e.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }));
     for (let was = null, i = 0; i < 40; i++) { await sleep(100); const b = await el.boundingBox(); if (was && b && Math.abs(b.y - was.y) < .5 && Math.abs(b.x - was.x) < .5) break; was = b; }
   };
-  // An element's own rectangle, and that of the group it belongs to.
+  // An element's own rectangle, and that of the group it belongs to (its row, its form, its card): the largest box
+  // around it that is no more than camera.group of the window each way.
   const boxes = el => el.evaluate((e, most) => {
     const r = e.getBoundingClientRect(), box = b => ({ x: b.x, y: b.y, w: b.width, h: b.height }); let group = r;
     for (let a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
@@ -116,7 +125,7 @@ export async function film(page, dir, { follow = true, pause = 450, seed = 1, x,
       if (b.left <= r.left + 1 && b.top <= r.top + 1 && b.right >= r.right - 1 && b.bottom >= r.bottom - 1) group = b;
     }
     return { rect: box(r), group: box(group) };
-  }, GROUP);
+  }, cam.group);
   // Where to point for a target: a point as it is, or a spot a little off the centre of an element, with the element's
   // rectangle and the size a hand has to hit.
   const aim = async (target, opts = {}) => {
@@ -128,9 +137,9 @@ export async function film(page, dir, { follow = true, pause = 450, seed = 1, x,
   // Moves as long as a hand takes to hit the size. A step the page was too slow to take in time is left out, so the
   // move lasts as long on a slow machine as on a fast one.
   const reachTo = async ({ goal, size }, opts = {}) => {
-    const began = Date.now(), path = reach(at, goal, { width: size, rand, ...opts });
-    for (const [i, p] of path.entries()) {
-      if (i + 1 < path.length && Date.now() >= began + path[i + 1].at) continue;
+    const began = Date.now(), way = reach(at, goal, { width: size, rand, speed: hand.speed, ...opts });
+    for (const [i, p] of way.entries()) {
+      if (i + 1 < way.length && Date.now() >= began + way[i + 1].at) continue;
       await put(p.x, p.y); const wait = began + p.at - Date.now(); if (wait > 0) await sleep(wait);
     }
   };
@@ -155,19 +164,33 @@ export async function film(page, dir, { follow = true, pause = 450, seed = 1, x,
       look({ x: x0, y: y0, w: Math.max(a.rect.x + a.rect.w, b.rect.x + b.rect.w) - x0, h: Math.max(a.rect.y + a.rect.h, b.rect.y + b.rect.h) - y0 }, `${named(from)} to ${named(end)}`);
       await reachTo({ ...a, size: 12 }); await sleep(140); await down(); await sleep(80); await reachTo({ ...b, size: 12 }, opts); await sleep(120); await up(); done(began, `drag ${named(from)} to ${named(end)}`);
     },
+    // Chooses in a select, by an option's text or its value. Headless Chrome draws no list for one, so the pointer
+    // presses on the select and the choice shows in it; the page is told as it is when a person chooses.
+    select: async (target, choice) => {
+      const el = await handle(target), options = await el.evaluate(e => [...e.options ?? []].map(o => ({ value: o.value, text: o.textContent.trim() }))), option = options.find(o => o.text === choice) ?? options.find(o => o.value === choice);
+      if (!option) throw new Error(`${named(target)} has no choice “${choice}”: it has ${options.map(o => o.text).join(', ') || 'none, and may not be a select'}`);
+      const from = await gap(), aimed = await aim(el); look(aimed.group, named(target), { at: aimed.rect });
+      await reachTo(aimed); await sleep(90 + 110 * rand());
+      const press = { down: Date.now(), up: null }; presses.push(press); await sleep(70 + 50 * rand()); press.up = Date.now();
+      await sleep(180 + 120 * rand()); await el.select(option.value);
+      done(from, `select ${choice} in ${named(target)}`);
+    },
     // Types into whatever has the keyboard's focus.
     type: async (text, opts = {}) => {
       const from = await gap(), field = await focused(); if (field) look(field.group, 'the field typed in', { at: field.rect });
-      for (const { ch, wait } of keystrokes(text, { rand, ...opts })) { await sleep(wait); await page.keyboard.type(ch); }
+      for (const { ch, wait } of keystrokes(text, { rand, ms: typing.ms, ...opts })) { await sleep(wait); await page.keyboard.type(ch); }
       done(from, `type ${[...text].length} characters`);
     },
     // From now, the camera moves over `ms` to frame a rectangle ({ x, y, w, h } in the window's CSS px), an element
     // (scrolled into the window first), or (null) the whole window. It returns once the move has begun, not ended.
-    focus: async (target, ms = 900) => {
+    focus: async (target, ms = cam.focus) => {
       const el = target === null || 'w' in Object(target) ? null : await handle(target); if (el) await reveal(el);
       const t = Date.now(), rect = el ? (await boxes(el)).rect : target, on = target === null ? 'the whole window' : named(target);
       arrive(arrived); camera.push({ t, rect, ms, on }); close = rect !== null; settled = t + ms; marks.push({ from: t, t: t + ms, label: `camera on ${on}` });
     },
+    // Hands the camera back to the actions after a framing the take asked for, which is otherwise kept while the
+    // actions are in it: after focus(null), for good.
+    follow: () => { camera.push({ t: Date.now(), follow: true, release: true, on: 'the actions' }); },
     // Names this moment, for a still of it as it is now.
     mark: label => { const t = Date.now(); marks.push({ from: t, t, at: true, label }); },
     // Leaves out what happens between skip() and resume(): a wait for a slow response, say.
@@ -177,7 +200,7 @@ export async function film(page, dir, { follow = true, pause = 450, seed = 1, x,
       arrive(arrived);
       // What the last action led to is seen for longer than a pause between actions before the camera leaves it.
       if (follow && close && pause) await sleep(Math.max(0, rested + pause * 2 - Date.now()));
-      if (follow && close) { const t = Date.now(); look(null, 'the whole window', { ms: 900 }); marks.push({ from: t, t: t + 900, label: 'the whole window' }); await sleep(900); }
+      if (follow && close) { const t = Date.now(); look(null, 'the whole window', { ms: cam.end }); marks.push({ from: t, t: t + cam.end, label: 'the whole window' }); await sleep(cam.end); }
       // The take ends on a still picture: some time after the last action, and after the camera's last move.
       if (pause) await sleep(Math.max(0, settled + pause * 3 - Date.now(), begun ? rested + pause * 3 - Date.now() : 0));
       const end = Date.now(); await cdp.send('Page.stopScreencast'); await sleep(300); await Promise.all(writes);

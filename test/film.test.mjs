@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
 import puppeteer from 'puppeteer-core';
 import { open, film, render, sleep } from '../src/index.mjs';
 
@@ -128,6 +129,49 @@ test('a target outside the window is scrolled to, and a new page is a cut to the
     assert.deepEqual(saved.marks.map(m => [m.label, !!m.at]), [['camera on #far', false], ['click #far', false], ['far clicked', true], ['click #again', false], ['a new page', false]]);
     assert.equal(await page.evaluate(() => document.documentElement.spellcheck), false);
   } finally { await browser.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a choice is made in a select with the pointer on it, and the camera is handed back to the actions', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rostrum-film-')), take = join(dir, 'take');
+  const { browser, page } = await open({ width: 640, height: 400, dpr: 2 });
+  try {
+    await page.goto(fixture);
+    const f = await film(page, take, { quiet: true, pause: 0 });
+    await f.select('#size', 'Large');
+    assert.deepEqual([await page.$eval('#size', e => e.value), await page.$eval('#out', e => e.textContent)], ['l', 'size l']);
+    const b = await page.$eval('#size', e => { const r = e.getBoundingClientRect(); return { right: r.right, bottom: r.bottom, left: r.left, top: r.top }; });
+    assert.ok(f.at.x > b.left && f.at.x < b.right && f.at.y > b.top && f.at.y < b.bottom);
+    await f.select('#size', 'm');
+    assert.equal(await page.$eval('#size', e => e.value), 'm');
+    await assert.rejects(f.select('#size', 'Huge'), /no choice “Huge”.*Small, Medium, Large/);
+    await f.focus(null, 100); f.follow();
+    await f.stop();
+    const saved = JSON.parse(readFileSync(join(take, 'take.json'), 'utf8'));
+    assert.equal(saved.presses.length, 2);
+    assert.ok(saved.presses.every(s => s.up > s.down));
+    assert.deepEqual(saved.camera.map(c => [c.on, !!c.release]), [['#size', false], ['#size', false], ['the whole window', false], ['the actions', true]]);
+    assert.deepEqual(saved.marks.map(m => m.label), ['select Large in #size', 'select m in #size', 'camera on the whole window']);
+  } finally { await browser.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a single-page app that goes to another path is shown whole; a change to the query alone is not', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rostrum-film-')), take = join(dir, 'take');
+  // A page from a file may not change its path, so this one is served.
+  const server = createServer((_, res) => res.setHeader('Content-Type', 'text/html').end(readFileSync(new URL(fixture)))); await new Promise(listening => server.listen(0, '127.0.0.1', listening));
+  const { browser, page } = await open({ width: 640, height: 400, dpr: 2 });
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/page.html`);
+    const f = await film(page, take, { quiet: true, pause: 0, camera: { pullBack: 320 } });
+    await f.click('#route'); await sleep(100);
+    assert.equal(await page.evaluate(() => location.search), '?tab=2');
+    await f.click('#route'); await sleep(100);
+    assert.ok((await page.evaluate(() => location.pathname)).endsWith('/inbox'));
+    await f.click('#q');
+    await f.stop();
+    const saved = JSON.parse(readFileSync(join(take, 'take.json'), 'utf8'));
+    assert.deepEqual(saved.camera.map(c => [c.on, c.rect === null, c.ms]).slice(0, 4), [['#route', false, 1000], ['#route', false, 1000], ['a new view', true, 320], ['#q', false, 1000]]);
+    assert.deepEqual(saved.marks.map(m => m.label).slice(0, 4), ['click #route', 'click #route', 'a new view', 'click #q']);
+  } finally { await browser.close(); server.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the pointer steps off a tick box it has clicked, so the tick shows, and rests on anything else', async () => {

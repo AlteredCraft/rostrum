@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Workbench</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 210px 1fr; grid-template-rows: auto 1fr; font: 14px/1.45 system-ui, sans-serif; color: #1c1b19; background: #e9e5db; }
+  aside { grid-row: 1 / 3; padding: 16px 10px; background: #f4f1ea; border-right: 1px solid #d9d4c7; overflow: auto; }
+  aside h2 { margin: 0 8px 10px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #6d685d; }
+  aside ul { margin: 0; padding: 0; list-style: none; }
+  aside button { display: block; width: 100%; padding: 5px 8px; font: 13px ui-monospace, Menlo, monospace; text-align: left; color: inherit; background: none; border: 0; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+  aside button:hover { background: #e6e1d4; }
+  aside button[aria-current=true] { background: #1f5a44; color: #fff; }
+  aside li.new button { animation: fresh 1.6s ease-out; }
+  @keyframes fresh { from { background: #c9e2d4; } }
+  #viewer { display: none; flex-direction: column; height: 400px; margin: 10px 10px 0; background: #fff; border: 1px solid #d9d4c7; border-radius: 6px; overflow: hidden; }
+  body.open #viewer { display: flex; }
+  #viewer header { display: flex; align-items: center; gap: 12px; padding: 7px 12px; font: 13px ui-monospace, Menlo, monospace; background: #faf8f3; border-bottom: 1px solid #e3ded1; }
+  #viewer header span { flex: 1; }
+  #viewer header output { color: #1f5a44; font-family: system-ui, sans-serif; }
+  #save { padding: 4px 14px; font: 13px system-ui, sans-serif; color: #fff; background: #1f5a44; border: 0; border-radius: 4px; cursor: pointer; }
+  #body { flex: 1; min-height: 0; display: grid; place-items: center; background: #fff; }
+  #body textarea { width: 100%; height: 100%; padding: 12px 14px; font: 13px/1.55 ui-monospace, Menlo, monospace; color: inherit; border: 0; outline: 0; resize: none; }
+  #body img, #body video { max-width: 100%; max-height: 100%; min-height: 0; }
+  #body.media { background: #2a2925; }
+  #term { grid-column: 2; grid-row: 2; min-height: 0; overflow: auto; scrollbar-width: none; margin: 10px; padding: 12px 14px; font: 12.5px/1.5 ui-monospace, Menlo, monospace; color: #e8e4d8; background: #1d1c19; border-radius: 6px; }
+  #log div { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #log .ran { color: #9fd3b8; }
+  #log .ran:not(:first-child) { margin-top: 8px; }
+  #log .failed { color: #f0a08f; }
+  #line { display: flex; gap: 8px; align-items: center; }
+  #log:not(:empty) + #line { margin-top: 8px; }
+  #line span { color: #9fd3b8; }
+  #cmd { flex: 1; padding: 3px 0; font: inherit; color: inherit; background: none; border: 0; outline: 0; caret-color: #9fd3b8; }
+  #term[data-busy] #line span::after { content: ' running…'; color: #8c877a; }
+</style>
+<aside><h2 id="project"></h2><ul id="files"></ul></aside>
+<section id="viewer"><header><span id="name"></span><output id="said"></output><button id="save" hidden>Save</button></header><div id="body"></div></section>
+<section id="term" data-runs="0"><div id="log"></div><form id="line"><span>$</span><input id="cmd" aria-label="Command" autocomplete="off" spellcheck="false"></form></section>
+<script>
+  // The take that films this page gives it bench: { project, root, files(), read(file), write(file, text), run(command) },
+  // each of which acts on the project's directory.
+  const $ = id => document.getElementById(id), term = $('term'), log = $('log');
+  let open = null, known = null;
+  async function list() {
+    const files = await bench.files();
+    $('files').replaceChildren(...files.map(file => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      b.textContent = file; b.setAttribute('aria-current', file === open); b.onclick = () => show(file);
+      if (known && !known.includes(file)) li.className = 'new';
+      li.append(b); return li;
+    }));
+    known = files;
+  }
+  async function show(file) {
+    open = file; document.body.classList.add('open'); $('name').textContent = file; $('said').textContent = '';
+    const body = $('body'), src = `${bench.root}/${file}?${Date.now()}`, text = !/\.(png|mp4)$/.test(file);
+    body.className = text ? '' : 'media'; $('save').hidden = !text;
+    if (file.endsWith('.png')) { const img = new Image(); img.src = src; img.alt = file; body.replaceChildren(img); }
+    else if (file.endsWith('.mp4')) { const v = document.createElement('video'); v.src = src; v.muted = true; v.autoplay = true; body.replaceChildren(v); }
+    else { const t = document.createElement('textarea'); t.spellcheck = false; t.setAttribute('aria-label', file); t.value = await bench.read(file); body.replaceChildren(t); }
+    await list(); term.scrollTop = term.scrollHeight;
+  }
+  $('save').onclick = async () => { await bench.write(open, $('body').querySelector('textarea').value); $('said').textContent = 'Saved'; };
+  const say = (text, kind) => { for (const row of text.split('\n')) { const d = document.createElement('div'); d.textContent = row; if (kind) d.className = kind; log.append(d); } term.scrollTop = term.scrollHeight; };
+  $('line').onsubmit = async e => {
+    e.preventDefault(); const command = $('cmd').value.trim(); if (!command || term.dataset.busy) return;
+    $('cmd').value = ''; say(`$ ${command}`, 'ran'); term.dataset.busy = 1;
+    const { out, ok } = await bench.run(command);
+    if (out) say(out, ok ? '' : 'failed');
+    delete term.dataset.busy; await list(); term.dataset.runs = +term.dataset.runs + 1;
+  };
+  $('project').textContent = bench.project; list();
+</script>

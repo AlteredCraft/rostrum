@@ -64,7 +64,7 @@ export function described({ dir = process.cwd() } = {}) {
     const value = at(now, name), own = at(set, name) !== undefined;
     return `  ${name.padEnd(wide)}  ${String(value).padEnd(5)} ${own ? `(${FILE}; ${at(defaults, name)} unless set)  ` : ''}${what}`;
   });
-  return `Settings${existsSync(join(dir, FILE)) ? `, with ${FILE} read from ${dir}` : ''}:\n${lines.join('\n')}\n
+  return `Settings${existsSync(join(dir, FILE)) ? `, with ./${FILE} read` : ''}:\n${lines.join('\n')}\n
 To change one for a project, put it in ${FILE} where takes are run and rendered: { "camera": { "move": 1200 } }
 To change one for a take, pass it to film() or render(): film(page, dir, { camera: { move: 1200 } })
 Those marked (film) are fixed when a take is recorded; those marked (render), when it is rendered.`;

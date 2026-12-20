@@ -50,6 +50,7 @@ test('a take that fails gives its status and what the page held, and nothing is 
       const { status, out } = rostrum(dir, command, 'take.mjs', 'takes/two');
       assert.equal(status, 1, out);
       assert.match(out, /Step 4, click #nope: nothing matches #nope after 0\.3 s[^]*#q +textbox "Question"/);
+      assert.doesNotMatch(out, /^ +at |\[cause\]|Node\.js v/m, 'a failed step is told without a stack trace');
       assert.ok(!existsSync(join(dir, 'takes', 'two', 'stills.png')));
     }
     assert.match(rostrum(dir, 'film', 'missing.mjs').out, /missing\.mjs is not a file/);

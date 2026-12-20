@@ -237,7 +237,7 @@ Or for one take or one render, as an option: `film(page, dir, { camera: { move: 
 - **A rehearsal is quicker than a take, so it is the harder test of a take's waits.** A step that passes in a rehearsal has waited for what it needs; one that only passes when filmed is leaning on the pauses between actions.
 - **Takes are large.** The frames are lossless PNGs: a 36-second take at 3840 × 2400 came to about 160 MB. Keep `takes/` out of version control.
 - **In a Linux container** Chrome may need `open({ args: ['--no-sandbox'] })`.
-- **ffmpeg 8.1 is what rendering is tested with.** A long take is rendered from a filter graph in a file, which needs ffmpeg 7 or later.
+- **ffmpeg 9.1 is what rendering is tested with.** A long take is rendered from a filter graph in a file, which needs ffmpeg 7 or later.
 
 ## What a take directory holds
 

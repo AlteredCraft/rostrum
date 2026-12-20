@@ -1,0 +1,21 @@
+{
+  "name": "tally",
+  "version": "0.6.0",
+  "private": true,
+  "description": "Lightweight invoicing for freelancers.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node --env-file=.env server.mjs",
+    "start": "node server.mjs",
+    "seed": "node --env-file=.env scripts/reset.mjs",
+    "reset": "node --env-file=.env scripts/reset.mjs",
+    "check": "node scripts/check.mjs",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@alteredcraft/rostrum": "file:../.."
+  }
+}

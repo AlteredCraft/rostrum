@@ -14,6 +14,8 @@
   @keyframes fresh { from { background: #c9e2d4; } }
   #viewer { display: none; flex-direction: column; height: 400px; margin: 10px 10px 0; background: #fff; border: 1px solid #d9d4c7; border-radius: 6px; overflow: hidden; }
   body.open #viewer { display: flex; }
+  /* A picture or a clip gets most of the window, and the terminal the rest. */
+  body.media #viewer { height: 570px; }
   #viewer header { display: flex; align-items: center; gap: 12px; padding: 7px 12px; font: 13px ui-monospace, Menlo, monospace; background: #faf8f3; border-bottom: 1px solid #e3ded1; }
   #viewer header span { flex: 1; }
   #viewer header output { color: #1f5a44; font-family: system-ui, sans-serif; }
@@ -53,10 +55,10 @@
   }
   async function show(file) {
     open = file; document.body.classList.add('open'); $('name').textContent = file; $('said').textContent = '';
-    const body = $('body'), src = `${bench.root}/${file}?${Date.now()}`, text = !/\.(png|mp4)$/.test(file);
-    body.className = text ? '' : 'media'; $('save').hidden = !text;
-    if (file.endsWith('.png')) { const img = new Image(); img.src = src; img.alt = file; body.replaceChildren(img); }
-    else if (file.endsWith('.mp4')) { const v = document.createElement('video'); v.src = src; v.muted = true; v.autoplay = true; body.replaceChildren(v); }
+    const body = $('body'), src = `${bench.root}/${file}?${Date.now()}`, text = !/\.(png|jpg|gif|mp4|webm)$/.test(file);
+    body.className = text ? '' : 'media'; document.body.classList.toggle('media', !text); $('save').hidden = !text;
+    if (/\.(png|jpg|gif)$/.test(file)) { const img = new Image(); img.src = src; img.alt = file; body.replaceChildren(img); }
+    else if (/\.(mp4|webm)$/.test(file)) { const v = document.createElement('video'); v.src = src; v.muted = true; v.autoplay = true; body.replaceChildren(v); }
     else { const t = document.createElement('textarea'); t.spellcheck = false; t.setAttribute('aria-label', file); t.value = await bench.read(file); body.replaceChildren(t); }
     await list(); term.scrollTop = term.scrollHeight;
   }

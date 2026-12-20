@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createSeedState } from './seed.mjs';
 import { addDays, monthKey, toISODate, todayISO } from './lib/dates.mjs';
+import { safeNext } from './lib/safe-next.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -111,10 +112,6 @@ function getSession(req) {
 
 function sessionCookie(token, maxAgeSeconds) {
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
-}
-
-function safeNext(next) {
-  return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : '/';
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,13 @@
 
 Rostrum makes the clips that market a web app: the ones on its landing page, in its changelog, in its README and in a social post. You describe a scene to the coding agent you build the app with, and the agent films the running app and hands you the clip.
 
-> Film creating an invoice for the landing page: open a new invoice, add two line items, save it, and end on the invoice.
+> Film creating and sending an invoice, for our landing page hero. Start on the invoices list, make a new invoice for one of our clients with two line items, save it, then send it. End on the sent invoice.
+
+That request made this clip, of the demo app in [`examples/tally`](examples/tally):
+
+![An invoice is created and sent in an invoicing app. The camera closes in on the form as it is filled in.](site/media/send-invoice.gif)
+
+More clips, and how each was made, are on [the page](https://alteredcraft.github.io/rostrum/).
 
 Rostrum is two things: a **skill** that teaches a coding agent to do this well, and the **tools** the skill uses, which record the app in headless Chrome and render the clip. This page is about using the skill. The tools are described in the [reference](docs/reference.md), for when you want to know what the agent is doing or to write a recording by hand.
 
@@ -12,6 +18,10 @@ What the clips look like:
 - **The camera closes in on what is happening**: the field being typed in, the row being changed, the dialog that opened.
 - **Close-ups stay sharp**, because the page is recorded at three device pixels to a CSS pixel.
 - **A clip can be made again.** A recording is a short script, called a take, which the agent writes and you keep. When the app changes, the take is run again.
+
+A script can already drive a browser and record it. On the left is what that gives for the invoice above: the form fills in within a second, with no pointer to follow, and three seconds go to a spinner. On the right is Rostrum, from the same steps:
+
+![Two recordings of the same steps side by side. On the left the form fills in at once, and the recording is over in six seconds and starts again. On the right the pointer moves at a person’s pace and the camera closes in on the form.](site/media/comparison.gif)
 
 A rostrum camera is the rig that films flat artwork by moving over it.
 
@@ -93,6 +103,12 @@ Commit the take and what was rendered. Keep `takes/` out of version control.
 ## The tools under the skill
 
 The skill drives a command-line tool and a small library: `rostrum rehearse`, `film`, `stills`, `render` and the rest, and the `open()` and `film()` a take is written with. [docs/reference.md](docs/reference.md) describes them, for following what your agent is doing, writing or editing a take by hand, or using Rostrum without an agent.
+
+## The examples, and the page
+
+- [`examples/tally`](examples/tally) is a small invoicing app with seeded data, a sign-in and a reset: something to try Rostrum on. Its takes are in `examples/tally/captures`.
+- [`examples/workbench`](examples/workbench) is a page with a file list, a viewer and a terminal that runs Rostrum for real in a copy of Tally, and the takes that film Rostrum being used.
+- [`site/`](site) is [the page](https://alteredcraft.github.io/rostrum/), published from `main` by a workflow. Every clip on it is made from those takes by `npm run site`, which needs port 4310 free.
 
 ## Tests
 

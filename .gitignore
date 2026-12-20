@@ -1,3 +1,5 @@
 node_modules/
 takes/
 *.mp4
+!site/media/*.mp4
+.DS_Store

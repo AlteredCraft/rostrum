@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rostrum: describe a scene, and your coding agent films it</title>
+<meta name="description" content="Rostrum is a skill and a set of tools for the coding agent you build your web app with. Describe a scene, and the agent films the running app and hands you the clip.">
+<link rel="canonical" href="https://alteredcraft.github.io/rostrum/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://alteredcraft.github.io/rostrum/">
+<meta property="og:title" content="Rostrum: describe a scene, and your coding agent films it">
+<meta property="og:description" content="A skill and a set of tools for the coding agent you build your web app with. Describe a scene, and the agent films the running app and hands you the clip.">
+<meta property="og:image" content="https://alteredcraft.github.io/rostrum/media/send-invoice-poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --table: #edf0f1;
+    --cel: #fbfcfc;
+    --graphite: #1f2428;
+    --lead: #59636a;
+    --rule: #cfd6da;
+    --blue: #2b8fbd;
+    --blue-pale: #b9dcec;
+    --red: #cf3d29;
+    --term: #1e2326;
+    --term-text: #dfe5e8;
+    --sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    --measure: 62ch;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 400 1.0625rem/1.55 var(--sans); color: var(--graphite); background: var(--table); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration-color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--red); }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 2px; }
+  img, video { display: block; max-width: 100%; }
+  .wrap { width: min(1240px, 100% - 3rem); margin-inline: auto; }
+
+  /* Wide lettering, as on the maker's plate of an animation stand. */
+  h1, h2, h3, .wordmark { font-stretch: 125%; font-weight: 700; letter-spacing: -0.012em; margin: 0; }
+  h1 { font-size: clamp(2.1rem, 5.4vw, 4.4rem); line-height: 1.02; }
+  h2 { font-size: clamp(1.5rem, 2.6vw, 2.15rem); line-height: 1.12; }
+  h3 { font-size: 1.12rem; line-height: 1.25; font-weight: 650; }
+  p { margin: 0; max-width: var(--measure); }
+  .lede { font-size: 1.22rem; line-height: 1.45; color: var(--graphite); }
+  .note { color: var(--lead); font-size: 0.95rem; }
+  code, pre, .mono { font-family: var(--mono); font-size: 0.86em; }
+
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.4rem 0; }
+  .wordmark { display: flex; align-items: center; gap: 0.7rem; font-size: 1.2rem; text-decoration: none; }
+  /* A peg bar: the round peg and two slots that hold artwork in register under the camera. */
+  .pegs { display: flex; align-items: center; gap: 5px; }
+  .pegs i { display: block; background: var(--graphite); height: 6px; width: 15px; border-radius: 1.5px; }
+  .pegs i:nth-child(2) { width: 9px; height: 9px; border-radius: 50%; }
+  header.top nav { display: flex; gap: 1.5rem; font-size: 0.98rem; white-space: nowrap; }
+
+  .opening { padding: clamp(1.5rem, 5vw, 4rem) 0 2.2rem; display: grid; gap: 1.4rem; }
+
+  /* The request and what came of it. */
+  .said { display: grid; gap: 0.35rem; padding-left: 1.1rem; border-left: 3px solid var(--red); }
+  .said .who { font-size: 0.92rem; color: var(--lead); }
+  .said blockquote { margin: 0; font-size: clamp(1.1rem, 1.6vw, 1.32rem); line-height: 1.42; max-width: 68ch; }
+  .got { font-size: 0.92rem; color: var(--lead); margin: 1.3rem 0 0.5rem; }
+
+  .frame { background: var(--cel); border: 1px solid var(--graphite); border-radius: 5px; overflow: hidden; }
+  .frame video, .frame img { width: 100%; height: auto; }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 1rem; align-items: stretch; }
+  .stage .frame { align-self: start; }
+  .sheet { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 0.7rem; min-height: 0; position: relative; }
+  .sheet h3 { font-size: 0.92rem; font-weight: 600; font-stretch: 100%; letter-spacing: 0; color: var(--lead); }
+  .field { background: var(--cel); border: 1px solid var(--rule); border-radius: 5px; padding: 0.7rem; }
+  .field svg { display: block; width: 100%; height: auto; }
+  .field .guide { fill: none; stroke: var(--blue-pale); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .field .edge { fill: none; stroke: var(--blue); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .field text { font: 500 7px var(--mono); fill: var(--blue); }
+  .field #cam { fill: rgb(207 61 41 / 0.09); stroke: var(--red); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+  .field p { font-size: 0.86rem; color: var(--lead); margin-top: 0.55rem; }
+  .field p b { color: var(--red); font-weight: 600; }
+  /* The take's lines, as an exposure sheet: one row an action, lit while the clip is on it. */
+  .steps { list-style: none; margin: 0; padding: 0; position: absolute; inset: 0; overflow: auto; background: var(--cel); border: 1px solid var(--rule); border-radius: 5px; scrollbar-width: thin; }
+  .steps-hold { position: relative; min-height: 180px; }
+  .steps button { display: grid; grid-template-columns: 3.1rem minmax(0, 1fr); gap: 0.4rem; width: 100%; padding: 0.34rem 0.6rem; font: 400 0.74rem/1.35 var(--mono); color: var(--lead); text-align: left; background: none; border: 0; border-bottom: 1px solid #e6eaec; cursor: pointer; }
+  .steps button span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .steps button:hover { background: #f0f4f6; }
+  .steps button[aria-current="true"] { background: var(--graphite); color: #fff; }
+  .steps time { color: inherit; opacity: 0.75; }
+  .after { margin-top: 1rem; }
+
+  section { padding: clamp(2.6rem, 6vw, 5rem) 0; border-top: 1px solid var(--rule); }
+  .opening + section { border-top: 0; padding-top: 0; }
+  .head { display: grid; gap: 0.8rem; margin-bottom: 1.8rem; }
+
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+  .pair figure, .shapes figure, .made figure { margin: 0; display: grid; gap: 0.7rem; align-content: start; }
+  figcaption { display: grid; gap: 0.3rem; }
+  figcaption p { font-size: 0.98rem; color: var(--lead); }
+  .again { margin-top: 1.1rem; font: 500 0.95rem var(--sans); color: var(--graphite); background: var(--cel); border: 1px solid var(--graphite); border-radius: 4px; padding: 0.5rem 0.9rem; cursor: pointer; }
+  .again:hover { background: #fff; border-color: var(--red); }
+
+  .shapes { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 2.2rem 1.6rem; align-items: start; }
+  .shapes .said blockquote { font-size: 1.05rem; }
+  .shapes figure { gap: 0.9rem; }
+  table.where { border-collapse: collapse; margin-top: 2.4rem; font-size: 0.96rem; width: 100%; max-width: 860px; }
+  table.where th, table.where td { text-align: left; padding: 0.5rem 1rem 0.5rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  table.where th { font-weight: 600; color: var(--lead); font-size: 0.9rem; }
+
+  ol.does { list-style: none; margin: 0; padding: 0; display: grid; gap: 2.6rem; counter-reset: does; }
+  ol.does > li { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1.6rem; align-items: start; counter-increment: does; }
+  ol.does h3::before { content: counter(does) ". "; color: var(--red); }
+  ol.does .words { display: grid; gap: 0.6rem; }
+  pre { margin: 0; padding: 1rem 1.1rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 5px; line-height: 1.5; font-size: 0.78rem; background: var(--term); color: var(--term-text); scrollbar-width: thin; }
+  pre.paper { background: var(--cel); color: var(--graphite); border: 1px solid var(--rule); }
+  pre .cmd { color: #8fd0ee; }
+  pre .dim { opacity: 0.55; }
+  pre mark { background: rgb(207 61 41 / 0.28); color: #fff; padding: 0.05em 0; }
+  pre.paper mark { background: rgb(43 143 189 / 0.2); color: inherit; }
+
+  .made { display: grid; gap: 2.6rem; }
+  .made figure { grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1.6rem; align-items: start; }
+  .made figcaption { order: -1; gap: 0.6rem; }
+  .made figcaption p { font-size: 1.0625rem; color: var(--graphite); }
+
+  .start { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; align-items: start; }
+  .start .words { display: grid; gap: 0.9rem; }
+  footer { padding: 2.4rem 0 3.5rem; border-top: 1px solid var(--rule); display: grid; gap: 0.6rem; }
+  footer p { font-size: 0.93rem; color: var(--lead); max-width: 78ch; }
+
+  @media (max-width: 960px) {
+    .stage { grid-template-columns: 1fr; }
+    .sheet { grid-template-columns: 1fr 1fr; grid-template-rows: auto; gap: 0.8rem; }
+    .sheet h3 { display: none; }
+    .steps-hold { min-height: 220px; }
+    .pair, .shapes, .start, ol.does > li, .made figure { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .sheet { grid-template-columns: 1fr; }
+    header.top nav { gap: 1rem; }
+    .wrap { width: min(1240px, 100% - 2rem); }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="wordmark" href="#top" aria-label="Rostrum"><span class="pegs" aria-hidden="true"><i></i><i></i><i></i></span>Rostrum</a>
+    <nav aria-label="Links">
+      <a href="#start">Set up</a>
+      <a href="https://github.com/AlteredCraft/rostrum/blob/main/docs/reference.md">Reference</a>
+      <a href="https://github.com/AlteredCraft/rostrum">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <div class="opening">
+      <h1>Describe a scene.<br>Your coding agent films it.</h1>
+      <p class="lede">Rostrum makes the clips that market a web app: the ones on its landing page, in its changelog and in its README. You say what should happen on screen, and the agent you build the app with films the running app and hands you the clip.</p>
+    </div>
+
+    <section aria-labelledby="hero-said">
+      <div class="said">
+        <span class="who" id="hero-said">What was asked</span>
+        <blockquote>Film creating and sending an invoice, for our landing page hero. Start on the invoices list, make a new invoice for one of our clients with two line items, save it, then send it. End on the sent invoice.</blockquote>
+      </div>
+      <p class="got">What came back, 25 seconds long</p>
+      <div class="stage">
+        <div class="frame">
+          <video id="hero" src="media/send-invoice.mp4" poster="media/send-invoice-poster.jpg" muted loop playsinline data-auto width="1920" height="1200" aria-label="A clip of an invoice being created and sent in an invoicing app. The camera closes in on the form as it is filled in."></video>
+        </div>
+        <div class="sheet">
+          <h3>Where the camera is, and the line of the take it is on</h3>
+          <div class="field">
+            <svg viewBox="0 0 160 100" role="img" aria-label="A field chart of the app's window, with the part the camera shows outlined in red">
+              <g id="chart"></g>
+              <rect id="cam" x="0" y="0" width="160" height="100" rx="1"/>
+            </svg>
+            <p>The chart is the app's window. <b>The red field</b> is what the clip shows.</p>
+          </div>
+          <div class="steps-hold"><ol class="steps" id="steps" aria-label="The take's lines. Choose one to go to that moment of the clip."></ol></div>
+        </div>
+      </div>
+      <p class="after note">The agent wrote <a href="https://github.com/AlteredCraft/rostrum/blob/main/examples/tally/captures/send-invoice.mjs">a 49-line script</a>, called a take, and filmed it. Nothing was edited afterwards. The take says what the pointer does; the pace, the camera and the cut over a slow request are how Rostrum records. The app is Tally, a demo in the repository.</p>
+    </section>
+
+    <section aria-labelledby="two-ways">
+      <div class="head">
+        <h2 id="two-ways">The same steps, recorded two ways</h2>
+        <p>A script can already drive a browser and record it. This is what that gives, beside what Rostrum gives, for the invoice above.</p>
+      </div>
+      <div class="pair">
+        <figure>
+          <div class="frame"><video id="plain" src="media/send-invoice-plain.mp4" poster="media/send-invoice-plain-poster.jpg" muted loop playsinline data-auto width="1280" height="800" aria-label="The same invoice steps recorded by a browser script alone. The form fills in at once."></video></div>
+          <figcaption>
+            <h3>A browser script and its recorder</h3>
+            <p>Six seconds. The form fills in within one of them, with no pointer to follow, and three more go to a spinner while the invoice is sent.</p>
+          </figcaption>
+        </figure>
+        <figure>
+          <div class="frame"><video id="directed" src="media/send-invoice.mp4" poster="media/send-invoice-poster.jpg" muted loop playsinline data-auto width="1920" height="1200" aria-label="The same invoice steps filmed with Rostrum."></video></div>
+          <figcaption>
+            <h3>Rostrum</h3>
+            <p>The pointer and the typing move at a person's pace. The camera goes to the dialog and stays for both rows. The wait on the mail server is cut, and the clip ends on the result.</p>
+          </figcaption>
+        </figure>
+      </div>
+      <button class="again" type="button" id="again">Play both from the start</button>
+    </section>
+
+    <section aria-labelledby="shapes">
+      <div class="head">
+        <h2 id="shapes">One request for each place a clip goes</h2>
+        <p>Say where the clip will be shown. The agent films a window of the right shape and renders the right format.</p>
+      </div>
+      <div class="shapes">
+        <figure>
+          <div class="said">
+            <span class="who">What was asked</span>
+            <blockquote>For a square social post, in our dark theme: on the invoices list, filter to overdue, mark the oldest overdue invoice as paid, then go to the dashboard so people see the totals. Keep it short.</blockquote>
+          </div>
+          <div class="frame"><video src="media/mark-overdue-paid.mp4" poster="media/mark-overdue-paid-poster.jpg" muted loop playsinline data-auto width="1080" height="1080" aria-label="A square clip in a dark theme: an overdue invoice is marked as paid and the dashboard totals are shown."></video></div>
+          <figcaption><p>A square MP4, 9 seconds. The agent filmed a 1200-wide window, because Tally's table is cut off in a narrower one, and said so.</p></figcaption>
+        </figure>
+        <figure>
+          <div class="said">
+            <span class="who">What was asked</span>
+            <blockquote>Make a GIF for the changelog of turning on the weekly summary and automatic late fees in settings. Keep it under ten seconds.</blockquote>
+          </div>
+          <div class="frame"><img src="media/notifications.gif" width="960" height="600" loading="lazy" alt="A looping GIF of two switches being turned on in a settings page, in a close view of the switches and their labels."></div>
+          <figcaption><p>A GIF, 7.5 seconds and 1.7 MB, for a page where a video does not play. The take is two clicks.</p></figcaption>
+        </figure>
+      </div>
+      <table class="where">
+        <thead><tr><th scope="col">Where it is shown</th><th scope="col">The window filmed</th><th scope="col">What is rendered</th></tr></thead>
+        <tbody>
+          <tr><td>A landing page or docs</td><td>1280 × 800</td><td>An MP4, and a poster for the video tag</td></tr>
+          <tr><td>A README, a changelog, a pull request</td><td>1280 × 800</td><td>A GIF</td></tr>
+          <tr><td>A square social post</td><td>900 × 900</td><td>An MP4, 1080 square</td></tr>
+          <tr><td>A vertical social post</td><td>450 × 800, which gets the app's phone layout</td><td>An MP4, 1080 wide</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section aria-labelledby="does">
+      <div class="head">
+        <h2 id="does">What the agent does with your sentence</h2>
+        <p>Rostrum is a skill, which teaches a coding agent to do this well, and the tools the skill uses. These are from the invoice clip at the top.</p>
+      </div>
+      <ol class="does">
+        <li>
+          <div class="words">
+            <h3>It plans the scene from your code</h3>
+            <p>It reads the routes, the handlers, the seed data and the tests to find where the flow starts, what each step causes and what the scene will change in your data. It tells you the plan before it films.</p>
+          </div>
+<pre class="paper">Film: "creating and sending an invoice"
+For: the landing page hero, so 1280 × 800, an MP4, a poster and a GIF
+Start: http://localhost:4310/invoices, signed in as the demo account (DEMO_EMAIL)
+Needs: the seeded clients, and the next invoice number to be INV-1043
+1. Click "New invoice"     → a dialog opens in place; its client list loads after it
+2. Choose a client, and type two line items → the total updates with each rate
+3. Click "Create invoice"  → POST /api/invoices; goes to the invoice, as a draft
+4. Click "Send"            → POST /api/invoices/:id/send, <mark>2.5 to 4 s on the mail provider: cut</mark>
+End on: the invoice marked Sent, with the message that says who it went to
+Put back: POST /api/dev/reset before film()
+Chosen: Larkspur Coffee Co.; "Holiday menu illustrations" at $1,400, "Print production" at $240</pre>
+        </li>
+        <li>
+          <div class="words">
+            <h3>It rehearses</h3>
+            <p>A rehearsal runs the take in a few seconds without recording, and says what each step did to the page: the requests made, what appeared, what went, and what text is new. This is how the agent finds the right things to click, and how it learns that sending takes three seconds.</p>
+          </div>
+<pre><span class="cmd">$ npx rostrum rehearse captures/send-invoice.mjs</span>
+<span class="dim">…</span>
+16  camera on #view &gt; header
+17  click ::-p-aria([name="Send"][role="button"])
+      asked     POST /api/invoices/1043/send → 200, <mark>3.1 s: a viewer waits this long for what it brings.</mark> To leave the wait out, follow the step with f.skip(), an f.wait() for what it brings, and f.resume()
+      appeared:
+        To act on (click, to, drag):
+          ::-p-aria([name="Mark as paid"][role="button"])  button "Mark as paid"   1103,87  137x36
+<span class="dim">          …</span>
+        To frame (focus):
+          #toasts div.toast   status "INV-1043 sent to tomas@larkspur.example.test"   876,710  380x66
+<span class="dim">          …</span>
+      gone      button "Send", div "Invoice created", status "Invoice created"
+      new text  "Sent", "Larkspur Coffee Co. · $1,640.00 · Due in 30 days", "INV-1043 sent to Larkspur Coffee Co."
+18  wait for ::-p-aria([name="Mark as paid"][role="button"])
+
+Rehearsed 18 steps: every one found its target. Nothing was recorded.</pre>
+        </li>
+        <li>
+          <div class="words">
+            <h3>It films, and checks its own work</h3>
+            <p>It records the scene at a person's pace, then reads a sheet of stills from the clip and compares them with what you asked for. Is each step visible? Is the result in frame? Is anything on screen that should not be published? It fixes the take and films again until they match.</p>
+          </div>
+          <a class="frame" href="media/send-invoice-stills.png"><img src="media/send-invoice-stills.png" loading="lazy" width="1952" height="2864" style="aspect-ratio: 1952 / 1250; object-fit: cover; object-position: top" alt="A sheet of stills from the invoice clip, one for each moment: the list, the dialog opening, each field as it is filled in."></a>
+        </li>
+        <li>
+          <div class="words">
+            <h3>It renders what you publish</h3>
+            <p>One take makes each format. You get the clip, the take to keep in your repository, and a short account of what the agent chose where you did not say.</p>
+          </div>
+<pre><span class="cmd">$ npx rostrum render takes/send-invoice send-invoice.mp4</span>
+send-invoice.mp4 1920x1200, 24.9 seconds, 3078787 bytes; <span class="dim">…</span>
+<span class="cmd">$ npx rostrum render takes/send-invoice send-invoice.gif</span>
+send-invoice.gif 800x500, 25.0 seconds, 2933987 bytes; <span class="dim">…</span>
+<span class="cmd">$ npx rostrum still takes/send-invoice send-invoice-poster.jpg --at start</span>
+send-invoice-poster.jpg 1920x1200, 0.0 seconds into the clip: start</pre>
+        </li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="keep">
+      <div class="head">
+        <h2 id="keep">A take is a script you keep</h2>
+        <p>A screen recording is out of date the next time the app changes. A take is run again. These three clips were filmed with Rostrum too, on a page whose terminal runs its commands for real.</p>
+      </div>
+      <div class="made">
+        <figure>
+          <div class="frame"><video src="media/first-clip.mp4" poster="media/first-clip-poster.jpg" controls preload="none" playsinline width="1600" height="1000" aria-label="A take's lines are shown, the take is filmed and rendered in a terminal, and the clip plays."></video></div>
+          <figcaption>
+            <h3>Two lines, one clip</h3>
+            <p>The lines between <code>film()</code> and <code>stop()</code> say what the pointer does. The camera and the timing direct themselves. 28 seconds.</p>
+          </figcaption>
+        </figure>
+        <figure>
+          <div class="frame"><video src="media/film-again.mp4" poster="media/film-again-poster.jpg" controls preload="none" playsinline width="1600" height="1000" aria-label="The app's colour is changed in its stylesheet, the same take is filmed and rendered again, and the new clip plays in the new colour."></video></div>
+          <figcaption>
+            <h3>The app changed, so film it again</h3>
+            <p>The app's colour goes from green to indigo. The same take, run again, makes the same clip of the new design. 31 seconds.</p>
+          </figcaption>
+        </figure>
+        <figure>
+          <div class="frame"><video src="media/fix-a-take.mp4" poster="media/fix-a-take-poster.jpg" controls preload="none" playsinline width="1600" height="1000" aria-label="A rehearsal has failed on a renamed button. The failed step and the button's new name are read, the take is edited, and a second rehearsal passes."></video></div>
+          <figcaption>
+            <h3>A rehearsal says what broke</h3>
+            <p>A button was renamed, and the take no longer finds it. The rehearsal names the step and lists what the page holds now, so the fix is one line. 24 seconds.</p>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="start" aria-labelledby="start-h">
+      <div class="start">
+        <div class="words">
+          <h2 id="start-h">Set up</h2>
+          <p>Rostrum needs Node.js 22.12 or later, Google Chrome, and ffmpeg. Install it in your app's repository, then start your app and ask your agent for a clip in your own words.</p>
+          <p>A request works best when it says what happens, from the moment before to the result, and where the clip will be shown.</p>
+          <p><a href="https://github.com/AlteredCraft/rostrum#readme">Read the guide</a>, or the <a href="https://github.com/AlteredCraft/rostrum/blob/main/skills/rostrum/SKILL.md">skill itself</a>, which is plain instructions.</p>
+        </div>
+<pre><span class="cmd">$ npm install --save-dev github:AlteredCraft/rostrum#v0.4.0</span>
+<span class="cmd">$ npx rostrum skill</span>     <span class="dim"># writes the skill to .claude/skills/rostrum/</span>
+<span class="cmd">$ npx rostrum doctor</span>    <span class="dim"># checks that this machine and project can film</span></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Every clip on this page was filmed and rendered with Rostrum, except the browser script's own recording, which is there for comparison. The takes are in the repository: <a href="https://github.com/AlteredCraft/rostrum/tree/main/examples/tally/captures">Tally's</a> and <a href="https://github.com/AlteredCraft/rostrum/tree/main/examples/workbench">the workbench's</a>.</p>
+    <p>A rostrum camera is the rig that films flat artwork by moving over it. Rostrum is MIT licensed, from <a href="https://alteredcraft.com">AlteredCraft</a>.</p>
+  </footer>
+</div>
+
+<script src="media/send-invoice.data.js"></script>
+<script>
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Clips that play by themselves do so only while they are in view. A viewer who prefers less motion gets controls.
+  const autos = [...document.querySelectorAll('video[data-auto]')];
+  if (still) autos.forEach(v => { v.controls = true; });
+  else {
+    const watch = new IntersectionObserver(seen => { for (const { target, isIntersecting } of seen) isIntersecting ? target.play().catch(() => {}) : target.pause(); }, { threshold: 0.4 });
+    autos.forEach(v => watch.observe(v));
+  }
+
+  document.getElementById('again').onclick = () => { for (const id of ['plain', 'directed']) { const v = document.getElementById(id); v.currentTime = 0; v.play().catch(() => {}); } };
+
+  // The field chart: the nested fields of an animator's chart, drawn once, and the camera's field moved over it from
+  // where the take's camera was at each moment of the clip.
+  const clip = window.rostrumClip, hero = document.getElementById('hero'), W = 160, H = 100, svg = 'http://www.w3.org/2000/svg';
+  const draw = (name, attrs, text) => { const e = document.createElementNS(svg, name); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; return document.getElementById('chart').appendChild(e); };
+  for (let n = 2; n <= 12; n += 2) {
+    const w = W * n / 12, h = H * n / 12;
+    draw('rect', { class: n === 12 ? 'edge' : 'guide', x: (W - w) / 2, y: (H - h) / 2, width: w, height: h });
+    if (n < 12) draw('text', { x: (W + w) / 2 - 1.5, y: (H - h) / 2 + 7, 'text-anchor': 'end' }, n);
+  }
+  draw('line', { class: 'guide', x1: W / 2, y1: 0, x2: W / 2, y2: H }); draw('line', { class: 'guide', x1: 0, y1: H / 2, x2: W, y2: H / 2 });
+  draw('line', { class: 'guide', x1: 0, y1: 0, x2: W, y2: H }); draw('line', { class: 'guide', x1: W, y1: 0, x2: 0, y2: H });
+
+  if (clip) {
+    const cam = document.getElementById('cam'), list = document.getElementById('steps');
+    const rows = clip.steps.map(step => {
+      const li = document.createElement('li'), b = document.createElement('button'), at = document.createElement('time'), code = document.createElement('span');
+      b.type = 'button'; at.textContent = `${step.at.toFixed(1)} s`; code.textContent = step.code; code.title = step.code;
+      b.append(at, code); b.onclick = () => { hero.currentTime = step.at + 0.05; hero.play().catch(() => {}); };
+      li.append(b); list.append(li); return b;
+    });
+    let on = -1;
+    const show = () => {
+      const t = hero.currentTime, [x, y, w] = clip.camera[Math.min(clip.camera.length - 1, Math.round(t * clip.fps))];
+      cam.setAttribute('x', x * W); cam.setAttribute('y', y * H); cam.setAttribute('width', w * W); cam.setAttribute('height', w * H);
+      const now = clip.steps.findLastIndex(step => step.at <= t + 0.05);
+      if (now !== on) {
+        rows[on]?.removeAttribute('aria-current'); rows[now]?.setAttribute('aria-current', 'true'); on = now;
+        // Keeps the lit row in the list's view without moving the page.
+        const row = rows[now]; if (row) list.scrollTo({ top: row.offsetTop - list.clientHeight / 2 + row.offsetHeight / 2, behavior: still ? 'auto' : 'smooth' });
+      }
+      requestAnimationFrame(show);
+    };
+    show();
+  }
+</script>
+</body>
+</html>

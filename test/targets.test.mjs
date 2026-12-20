@@ -29,3 +29,20 @@ test('a page\'s targets are listed with a selector that finds each one', async (
     assert.equal(await page.evaluate(() => document.querySelectorAll('[data-rostrum-target]').length), 0);
   } finally { await browser.close(); }
 });
+
+test('a field in a row is found by the row and its name, and what a dialog is open over is not listed', async () => {
+  const { browser, page } = await open({ width: 640, height: 400, dpr: 1 });
+  try {
+    await page.setContent(`<button id="add">Add</button><div class="rows">
+      <div class="row"><input name="rate" aria-label="Rate"><button aria-label="Remove">x</button></div>
+      <div class="row"><input name="rate" aria-label="Rate"><button aria-label="Remove">x</button></div></div>
+      <dialog><input name="title" aria-label="Title"><button>Save</button></dialog>`);
+    const found = await targets(page), second = found.filter(t => t.name === 'Rate')[1];
+    assert.equal(second.selector, 'div.row:nth-child(2) input[name="rate"]');
+    assert.equal(found.filter(t => t.name === 'Remove')[0].selector, 'div.row:nth-child(1) button[aria-label="Remove"]');
+    for (const t of found) assert.equal((await page.$$(t.selector)).length, 1, t.selector);
+
+    await page.evaluate(() => document.querySelector('dialog').showModal());
+    assert.deepEqual((await targets(page)).map(t => [t.kind, t.selector]), [['frame', 'dialog'], ['act', 'input[name="title"]'], ['act', '::-p-aria([name="Save"][role="button"])']]);
+  } finally { await browser.close(); }
+});

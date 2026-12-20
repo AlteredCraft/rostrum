@@ -18,6 +18,7 @@
 <select id="size" aria-label="Size" style="position:absolute;left:60px;top:200px"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select>
 <button id="route" style="position:absolute;left:60px;top:250px">Route</button>
 <a id="again" href="?again" style="position:absolute;left:60px;top:150px">Again</a>
+<button id="unseen" hidden>Unseen</button>
 <button id="far" style="position:absolute;left:60px;top:1200px">Far</button>
 <div style="position:absolute;left:0;top:1600px;width:1px;height:1px"></div>
 <script>
@@ -26,6 +27,7 @@
   document.getElementById('far').addEventListener('click', () => { out.textContent = 'far'; });
   document.getElementById('size').addEventListener('change', e => { out.textContent = `size ${e.target.value}`; });
   document.getElementById('route').addEventListener('click', () => { history.pushState({}, '', location.pathname + (location.search ? '/inbox' : '?tab=2')); });
+  addEventListener('keydown', e => { if (e.key === 'k' && e.ctrlKey) out.textContent = 'palette'; });
   let from = null;
   pad.addEventListener('mousedown', e => { from = [e.clientX, e.clientY]; });
   addEventListener('mouseup', e => { if (from) pad.dataset.drag = [...from, e.clientX, e.clientY].map(Math.round).join(','); from = null; });

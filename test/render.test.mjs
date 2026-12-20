@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { plan, outputSize, render, stills } from '../src/render.mjs';
+import { plan, outputSize, render, stills, still } from '../src/render.mjs';
 
 // A 1280x800 window at three device pixels, four seconds long with half a second left out.
 const take = {
@@ -148,18 +148,27 @@ test('the output takes the take\'s shape, 1920 wide unless told', () => {
   assert.throws(() => outputSize(take, '1920x1080'), /shape/);
 });
 
-test('a rendered clip shows the camera and the pointers where the plan puts them', () => {
+// A take of two seconds: a white 640x400 page with a blue block centred at (480, 300), a red pointer and a green
+// pressed one. The camera closes in on the block at the first second, and the pointer is then outside the frame.
+function block(marks) {
   const dir = mkdtempSync(join(tmpdir(), 'rostrum-render-')), ffmpeg = (...args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args]);
+  ffmpeg('-f', 'lavfi', '-i', 'color=white:s=640x400,drawbox=x=440:y=260:w=80:h=80:color=blue:t=fill', '-frames:v', '1', join(dir, 'f0.png'));
+  ffmpeg('-f', 'lavfi', '-i', 'color=red:s=64x64', '-frames:v', '1', join(dir, 'pointer.png'));
+  ffmpeg('-f', 'lavfi', '-i', 'color=lime:s=64x64', '-frames:v', '1', join(dir, 'pointer-down.png'));
+  writeFileSync(join(dir, 'take.json'), JSON.stringify({
+    dpr: 2, width: 320, height: 200, start: 0, end: 2000, frames: [{ t: 0, file: 'f0.png' }],
+    pointer: [{ t: 0, x: 40, y: 40 }], presses: [{ down: 300, up: 400 }],
+    camera: [{ t: 1000, rect: { x: 220, y: 130, w: 40, h: 40 }, ms: 50 }], skips: [], marks,
+  }));
+  return dir;
+}
+const marked = [{ from: 300, t: 400, label: 'click 40,40' }, { from: 800, t: 800, at: true, label: 'named' }, { from: 1000, t: 1050, label: 'camera on the block' }];
+const probe = file => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=codec_type,codec_name,width,height,pix_fmt,nb_read_frames:format=duration', '-of', 'json', file]));
+const pixels = (file, w, h) => { const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 }); return (x, y, frame = 0) => { const [r, g, b] = raw.subarray(((frame * h + y) * w + x) * 3); return r > 200 && g > 200 && b > 200 ? 'white' : r > 150 && g < 100 ? 'red' : b > 150 && r < 100 ? 'blue' : `${r},${g},${b}`; }; };
+
+test('a rendered clip shows the camera and the pointers where the plan puts them', () => {
+  const dir = block();
   try {
-    // A white 640x400 page with a blue block centred at (480, 300), a red pointer and a green pressed one.
-    ffmpeg('-f', 'lavfi', '-i', 'color=white:s=640x400,drawbox=x=440:y=260:w=80:h=80:color=blue:t=fill', '-frames:v', '1', join(dir, 'f0.png'));
-    ffmpeg('-f', 'lavfi', '-i', 'color=red:s=64x64', '-frames:v', '1', join(dir, 'pointer.png'));
-    ffmpeg('-f', 'lavfi', '-i', 'color=lime:s=64x64', '-frames:v', '1', join(dir, 'pointer-down.png'));
-    writeFileSync(join(dir, 'take.json'), JSON.stringify({
-      dpr: 2, width: 320, height: 200, start: 0, end: 2000, frames: [{ t: 0, file: 'f0.png' }],
-      pointer: [{ t: 0, x: 40, y: 40 }], presses: [{ down: 300, up: 400 }],
-      camera: [{ t: 1000, rect: { x: 220, y: 130, w: 40, h: 40 }, ms: 50 }], skips: [],
-    }));
     const out = join(dir, 'out.mp4'), done = render(dir, out, { size: '320x200', fps: 10, quiet: true });
     assert.deepEqual([done.width, done.height, done.seconds], [320, 200, 2]);
     const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 });
@@ -178,7 +187,7 @@ test('a rendered clip shows the camera and the pointers where the plan puts them
 
     // A sheet of stills: the start, each mark as it is just before the next begins, a named moment as it was, and the end.
     const saved = JSON.parse(readFileSync(join(dir, 'take.json'), 'utf8'));
-    writeFileSync(join(dir, 'take.json'), JSON.stringify({ ...saved, marks: [{ from: 300, t: 400, label: 'click 40,40' }, { from: 800, t: 800, at: true, label: 'named' }, { from: 1000, t: 1050, label: 'camera on the block' }] }));
+    writeFileSync(join(dir, 'take.json'), JSON.stringify({ ...saved, marks: marked }));
     const sheet = join(dir, 'stills.png'), made = stills(dir, sheet, { size: '320x200', width: 320, columns: 2, quiet: true });
     assert.deepEqual(made.tiles.map(t => [t.seconds, t.label]), [[0, 'start'], [0.7, 'click 40,40'], [0.8, 'named'], [1.9, 'camera on the block; end']]);
     // Two tiles to a row, 8 px apart and 8 px in from the edge.
@@ -211,5 +220,64 @@ test('the pointer is drawn where it was at each frame, however long a page frame
     const red = (frame, x) => { const [r, g] = raw.subarray((frame * 200 + 100) * 320 * 3 + x * 3); return r > 150 && g < 100; };
     // The pointer is 70 px wide: red at its centre, and not 45 px to either side.
     for (const n of [1, 5, 9, 12, 17]) assert.deepEqual([red(n, 40 + 12 * n - 45), red(n, 40 + 12 * n), red(n, 40 + 12 * n + 45)], [false, true, false], `frame ${n}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a clip is written as an MP4, a WebM or a GIF, from the extension, and is as long in each', () => {
+  const dir = block();
+  try {
+    const webm = render(dir, join(dir, 'out.webm'), { size: '320x200', fps: 10, quiet: true });
+    assert.deepEqual([webm.width, webm.height, webm.seconds], [320, 200, 2]);
+    assert.deepEqual(probe(webm.out).streams.map(s => [s.codec_type, s.codec_name, s.width, s.height, s.pix_fmt, s.nb_read_frames]), [['video', 'vp9', 320, 200, 'yuv420p', '20']]);
+    const moving = pixels(webm.out, 320, 200);
+    assert.deepEqual([moving(240, 150), moving(160, 100, 15)], ['blue', 'blue']);
+    // A GIF is 800 wide at 15 frames a second unless told: the clip's settings are for video.
+    const gif = render(dir, join(dir, 'out.gif'), { clip: { width: 640, fps: 30 }, quiet: true });
+    assert.deepEqual([gif.width, gif.height, gif.seconds], [800, 500, 2]);
+    const [stream] = probe(gif.out).streams;
+    assert.deepEqual([stream.codec_name, stream.width, stream.height, stream.nb_read_frames], ['gif', 800, 500, '30']);
+    // It loops forever: a NETSCAPE2.0 block with a count of 0.
+    const bytes = readFileSync(gif.out), loop = bytes.indexOf('NETSCAPE2.0');
+    assert.ok(loop > 0); assert.deepEqual([...bytes.subarray(loop + 11, loop + 15)], [3, 1, 0, 0]);
+    const small = render(dir, join(dir, 'small.gif'), { size: '320', fps: 10, quiet: true }), drawn = pixels(small.out, 320, 200);
+    assert.deepEqual([small.width, small.height, probe(small.out).streams[0].nb_read_frames], [320, 200, '20']);
+    assert.deepEqual([drawn(240, 150), drawn(40, 40), drawn(160, 100, 15), drawn(40, 40, 15)], ['blue', 'red', 'blue', 'white']);
+    assert.throws(() => render(dir, join(dir, 'out.mov'), { quiet: true }), /\.mp4, \.webm or \.gif/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a graph too long for one argument is read from a file, for every kind of output', async () => {
+  process.env.ROSTRUM_LONG_GRAPH = '0';
+  const long = await import('../src/render.mjs?long'); delete process.env.ROSTRUM_LONG_GRAPH;
+  const dir = block();
+  try {
+    for (const kind of ['mp4', 'webm', 'gif']) assert.equal(probe(long.render(dir, join(dir, `long.${kind}`), { size: '320x200', fps: 10, quiet: true }).out).streams[0].nb_read_frames, '20', kind);
+    assert.ok(existsSync(join(dir, 'render.graph')));
+    assert.equal(pixels(long.still(dir, join(dir, 'long.png'), { size: '320x200', quiet: true }).out, 320, 200)(160, 100), 'blue');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a still is one moment of the clip at its full size: the end unless told, a time, or a mark as the sheet shows it', () => {
+  const dir = block(marked);
+  try {
+    // The clip's width unless given, as a clip is.
+    const end = still(dir, join(dir, 'end.png'), { clip: { width: 320 }, quiet: true }), close = pixels(end.out, 320, 200);
+    assert.deepEqual([end.out, end.width, end.height, end.label], [join(dir, 'end.png'), 320, 200, 'end']);
+    assert.ok(end.seconds > 1.95 && end.seconds < 2, `${end.seconds}`);
+    assert.deepEqual([close(160, 100), close(40, 40)], ['blue', 'white']);
+    const start = still(dir, join(dir, 'start.jpg'), { at: 0, size: '320x200', quiet: true }), whole = pixels(start.out, 320, 200);
+    assert.deepEqual([probe(start.out).streams[0].codec_name, start.seconds, start.label], ['mjpeg', 0, null]);
+    assert.deepEqual([whole(240, 150), whole(40, 40), whole(160, 100)], ['blue', 'red', 'white']);
+    assert.deepEqual([still(dir, join(dir, 's.png'), { at: 'start', size: '320', quiet: true }).seconds, still(dir, join(dir, 'h.png'), { at: 1.5, size: '320', quiet: true }).seconds], [0, 1.5]);
+    // Without an out, the sheet is written into the take.
+    const sheet = stills(dir, undefined, { size: '320x200', quiet: true });
+    assert.equal(sheet.out, join(dir, 'stills.png')); assert.ok(existsSync(sheet.out));
+    for (const label of ['click 40,40', 'named', 'camera on the block']) {
+      const one = still(dir, join(dir, 'mark.png'), { at: label, size: '320', quiet: true });
+      assert.deepEqual([one.label, one.seconds.toFixed(1)], [label, sheet.tiles.find(t => t.label.startsWith(label)).seconds.toFixed(1)]);
+    }
+    assert.throws(() => still(dir, join(dir, 'x.png'), { at: 'clicked', quiet: true }), /click 40,40, named, camera on the block/);
+    assert.throws(() => still(dir, join(dir, 'x.png'), { at: 5, quiet: true }), /2\.0 seconds long/);
+    assert.throws(() => still(dir, join(dir, 'x.gif'), { quiet: true }), /\.png or \.jpg/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

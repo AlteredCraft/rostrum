@@ -6,7 +6,7 @@
 // - What the take skipped is left out.
 import { readFileSync, writeFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { join, resolve, extname } from 'node:path';
 import { rates, describe } from './rate.mjs';
 import { pngSize, sized } from './png.mjs';
 import { settings, defaults } from './settings.mjs';
@@ -120,36 +120,78 @@ function ffmpeg(dir, inputs, graph, output) {
   catch (e) { throw e.code === 'ENOENT' ? new Error('Rendering needs ffmpeg, which was not found on the PATH') : e; }
 }
 
-// Writes the clip to `out` (an .mp4). `size` is '1920x1200' or a width; `crf` sets the quality (lower is better).
-// What is not given is as the settings have it (settings.mjs), which `camera`, `pointer` and `clip` also set.
+// How each kind of clip ends the filter graph, and what it is encoded with for a quality `crf` on H.264's scale.
+const kinds = {
+  '.mp4': { graph: 'format=yuv420p', codec: crf => ['-c:v', 'libx264', '-crf', String(crf), '-preset', 'slow', '-movflags', '+faststart'] },
+  // VP9's scale runs to 63 where H.264's runs to 51, so crf is moved to the same place on it: 16 is 20. With no
+  // bitrate (-b:v 0), the quality alone sets the size.
+  '.webm': { graph: 'format=yuv420p', codec: crf => ['-c:v', 'libvpx-vp9', '-crf', String(Math.round(crf * 63 / 51)), '-b:v', '0', '-row-mt', '1', '-cpu-used', '2'] },
+  // A GIF has 256 colours, chosen from the whole clip once it has all gone through; each frame is then drawn in them.
+  '.gif': { graph: 'split[all][each];[all]palettegen[colours];[each][colours]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle', codec: () => ['-loop', '0'] },
+};
+
+// Writes the clip to `out`, an .mp4 (H.264), a .webm (VP9) or a .gif. `size` is '1920x1200' or a width; `crf` sets
+// the quality (lower is better). What is not given is as the settings have it (settings.mjs), which `camera`,
+// `pointer` and `clip` also set; but a GIF is 800 wide at 15 frames a second unless given, since one the size and
+// rate of a video is too large to put in a README.
 export function render(dir, out, options = {}) {
-  const set = settings(options), { size = String(set.clip.width), fps = set.clip.fps, crf = process.env.CRF || set.clip.crf, quiet = false } = options;
+  const type = extname(out).toLowerCase(), kind = kinds[type], gif = type === '.gif';
+  if (!kind) throw new Error(`${out}: a clip is written as .mp4, .webm or .gif`);
+  const set = settings(options), { size = gif ? '800' : String(set.clip.width), fps = gif ? 15 : set.clip.fps, crf = process.env.CRF || set.clip.crf, quiet = false } = options;
   const { take, OW, OH, times, inputs, graph } = prepare(dir, size, fps, set);
-  ffmpeg(dir, inputs, `${graph},format=yuv420p[v]`, ['-map', '[v]', '-frames:v', String(times.length), '-r', String(fps), '-c:v', 'libx264', '-crf', String(crf), '-preset', 'slow', '-movflags', '+faststart', '-an', resolve(out)]);
+  // The pointers' pictures loop for ever, so the graph ends only where it is trimmed: a GIF's colours wait for its end.
+  ffmpeg(dir, inputs, `${graph},trim=end_frame=${times.length},${kind.graph}[v]`, ['-map', '[v]', '-frames:v', String(times.length), '-r', String(fps), ...kind.codec(crf), '-an', resolve(out)]);
   const done = { out, width: OW, height: OH, seconds: times.length / fps, bytes: statSync(out).size, rates: rates(take) };
   if (!quiet) console.log(`${out} ${OW}x${OH}, ${done.seconds.toFixed(1)} seconds, ${done.bytes} bytes; the page gave ${describe(done.rates)}`);
   return done;
 }
 
-// Writes one picture (a .png) of the clip's moments side by side, to check a take without watching it.
-// - Unless told otherwise, the moments are the start, each mark, and the end. An action's still is taken just before
-//   the next mark begins, so it shows what the action led to; one before a new page is the last of the old page; and a
-//   moment the take named (mark()) is as it was then.
+// The clip's frames worth a still unless told otherwise: the start, each mark, and the end. An action's still is
+// taken just before the next mark begins, so it shows what the action led to; one before a new page is the last of
+// the old page; and a moment the take named (mark()) is as it was then.
+function moments({ marks = [], end }, times) {
+  const last = times.length - 1, frameAt = t => { const n = times.findIndex(at => at >= t); return n < 0 ? last : n; };
+  const marked = marks.map((m, i) => { const next = marks[i + 1]; return { n: m.at ? frameAt(m.t) : next?.page ? Math.max(0, frameAt(next.from) - 1) : frameAt(Math.max(m.t, (next?.from ?? end) - 100)), label: m.label }; });
+  return [{ n: 0, label: 'start' }, ...marked, { n: last, label: 'end' }];
+}
+
+// Writes one moment of the clip as a picture (a .png or a .jpg) the size of the clip: a poster for the video, a card
+// for a post, or a close look. `at` is seconds into the clip, the label of a mark (as the sheet of stills shows it),
+// 'start' or 'end'; the end unless given. `size`, `camera` and `pointer` are as render() takes them.
+export function still(dir, out, options = {}) {
+  const type = extname(out).toLowerCase();
+  if (type !== '.png' && type !== '.jpg') throw new Error(`${out}: a still is written as .png or .jpg`);
+  const set = settings(options), { at = 'end', size = String(set.clip.width), quiet = false } = options, fps = set.clip.fps;
+  const { take, OW, OH, times, inputs, graph } = prepare(dir, size, fps, set), all = moments(take, times), long = times.length / fps;
+  let n, label = null;
+  if (typeof at === 'number') {
+    if (!(at >= 0 && at <= long)) throw new Error(`The clip is ${long.toFixed(1)} seconds long: there is no moment ${at} seconds into it`);
+    n = Math.min(times.length - 1, Math.round(at * fps));
+  } else {
+    // 'end' is the clip's end even when a mark has that label.
+    const found = at === 'end' ? all.at(-1) : all.find(m => m.label === at);
+    if (!found) throw new Error(`The take has no mark labelled "${at}": give seconds, 'start', 'end', or one of ${all.slice(1, -1).map(m => m.label).join(', ') || '(it has no marks)'}`);
+    ({ n, label } = found);
+  }
+  ffmpeg(dir, inputs, `${graph},trim=end_frame=${times.length},select='eq(n,${n})'[v]`, ['-map', '[v]', '-frames:v', '1', '-update', '1', ...(type === '.jpg' ? ['-q:v', '2'] : []), resolve(out)]);
+  const done = { out, width: OW, height: OH, seconds: n / fps, label };
+  if (!quiet) console.log(`${out} ${OW}x${OH}, ${done.seconds.toFixed(1)} seconds into the clip${label ? `: ${label}` : ''}`);
+  return done;
+}
+
+// Writes one picture (a .png; stills.png in the take unless given) of the clip's moments side by side, to check a
+// take without watching it.
+// - Unless told otherwise, the moments are the start, each mark, and the end (moments()).
 // - With `every` (ms), they are the clip at that interval, from `from` to `to` (seconds into the clip): for what
 //   happens between the marks, such as a scroll or a move of the camera.
 // The stills are framed as a clip of `size` would be, each `width` wide, `columns` to a row, 8 px apart.
-export function stills(dir, out, options = {}) {
+export function stills(dir, out = join(dir, 'stills.png'), options = {}) {
   const set = settings(options), { size = String(set.clip.width), width = 640, columns = 3, every, from = 0, to = Infinity, quiet = false } = options;
-  const fps = every ? 20 : 10, { take, OW, OH, times, inputs, graph } = prepare(dir, size, fps, set), marks = take.marks ?? [], last = times.length - 1;
-  const frameAt = t => { const n = times.findIndex(at => at >= t); return n < 0 ? last : n; };
+  const fps = every ? 20 : 10, { take, OW, OH, times, inputs, graph } = prepare(dir, size, fps, set), last = times.length - 1;
   const tiles = [];
   const add = (n, label) => { const same = tiles.find(t => t.n === n); if (same) same.label += `; ${label}`; else tiles.push({ n, label }); };
   if (every) for (let ms = from * 1000; ms <= Math.min(to * 1000, last / fps * 1000); ms += Math.max(50, every)) add(Math.round(ms / 1000 * fps), 'the clip');
-  else {
-    add(0, 'start');
-    marks.forEach((m, i) => { const next = marks[i + 1]; add(m.at ? frameAt(m.t) : next?.page ? Math.max(0, frameAt(next.from) - 1) : frameAt(Math.max(m.t, (next?.from ?? take.end) - 100)), m.label); });
-    add(last, 'end');
-  }
+  else for (const { n, label } of moments(take, times)) add(n, label);
   if (!tiles.length) throw new Error(`The clip is ${(times.length / fps).toFixed(1)} seconds long: nothing lies between ${from} and ${to}`);
   tiles.sort((a, b) => a.n - b.n);
   const gap = 8, height = 2 * Math.round(width * OH / OW / 2), rows = Math.ceil(tiles.length / columns);
